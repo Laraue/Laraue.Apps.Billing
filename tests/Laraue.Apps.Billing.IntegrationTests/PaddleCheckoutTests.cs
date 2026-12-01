@@ -2,7 +2,6 @@ using Laraue.Apps.Billing.DataAccess.Entities;
 using Laraue.Apps.Billing.Payments.Paddle;
 using Laraue.Apps.Billing.Services.Payments;
 using Laraue.Core.DateTime.Services.Impl;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -35,9 +34,6 @@ public class PaddleCheckoutTests
                 CheckoutUrl = "https://localhost:3000/pay?_ptxn=txn_1",
             });
 
-        var services = new ServiceCollection();
-        services.AddScoped(_ => _client.Object);
-
         var options = new PaddleOptions
         {
             Prices = new Dictionary<string, string>
@@ -49,7 +45,7 @@ public class PaddleCheckoutTests
 
         _provider = new PaddlePaymentProvider(
             Options.Create(options),
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            _client.Object,
             new DateTimeProvider(),
             NullLogger<PaddlePaymentProvider>.Instance);
     }

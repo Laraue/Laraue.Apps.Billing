@@ -4,7 +4,6 @@ using Laraue.Apps.Billing.Payments.Paddle.Resources;
 using Laraue.Apps.Billing.Services.Payments;
 using Laraue.Core.DateTime.Services.Abstractions;
 using Laraue.Core.Exceptions.Web;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -24,7 +23,7 @@ namespace Laraue.Apps.Billing.Payments.Paddle;
 /// </summary>
 public class PaddlePaymentProvider(
     IOptions<PaddleOptions> optionsAccessor,
-    IServiceScopeFactory scopeFactory,
+    IPaddleApiClient paddleApi,
     IDateTimeProvider dateTimeProvider,
     ILogger<PaddlePaymentProvider> logger) : IPaymentEventProvider, IPaymentSubscriptionProvider
 {
@@ -72,11 +71,7 @@ public class PaddlePaymentProvider(
                 : throw new InvalidOperationException(string.Format(Errors.PriceNotMapped, itemId)))
             .ToList();
 
-        // The typed HTTP client is transient and this provider a singleton: a scope per checkout.
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var client = scope.ServiceProvider.GetRequiredService<IPaddleApiClient>();
-
-        var transaction = await client.CreateTransactionAsync(
+        var transaction = await paddleApi.CreateTransactionAsync(
             new PaddleCreateTransactionRequest
             {
                 Items = items,
@@ -119,10 +114,7 @@ public class PaddlePaymentProvider(
 
     public async Task<ProviderChargePreview> PreviewChangeAsync(ProviderPlanChange change, CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var client = scope.ServiceProvider.GetRequiredService<IPaddleApiClient>();
-
-        var preview = await client.PreviewSubscriptionUpdateAsync(
+        var preview = await paddleApi.PreviewSubscriptionUpdateAsync(
             change.ProviderSubscriptionId,
             ToUpdate(change),
             cancellationToken);
@@ -132,12 +124,9 @@ public class PaddlePaymentProvider(
 
     public async Task<ProviderPlanChangeResult> ApplyChangeAsync(ProviderPlanChange change, CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var client = scope.ServiceProvider.GetRequiredService<IPaddleApiClient>();
-
         try
         {
-            await client.UpdateSubscriptionAsync(change.ProviderSubscriptionId, ToUpdate(change), cancellationToken);
+            await paddleApi.UpdateSubscriptionAsync(change.ProviderSubscriptionId, ToUpdate(change), cancellationToken);
         }
         catch (PaddleApiException ex)
         {
@@ -173,10 +162,7 @@ public class PaddlePaymentProvider(
 
     public async Task CancelNowAsync(string providerSubscriptionId, CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var client = scope.ServiceProvider.GetRequiredService<IPaddleApiClient>();
-
-        await client.CancelSubscriptionNowAsync(providerSubscriptionId, cancellationToken);
+        await paddleApi.CancelSubscriptionNowAsync(providerSubscriptionId, cancellationToken);
     }
 
     public async Task<string> GetManagementUrlAsync(
@@ -184,10 +170,7 @@ public class PaddlePaymentProvider(
         string providerSubscriptionId,
         CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var client = scope.ServiceProvider.GetRequiredService<IPaddleApiClient>();
-
-        var session = await client.CreatePortalSessionAsync(providerCustomerId, [providerSubscriptionId], cancellationToken);
+        var session = await paddleApi.CreatePortalSessionAsync(providerCustomerId, [providerSubscriptionId], cancellationToken);
 
         return session.SubscriptionUrls.GetValueOrDefault(providerSubscriptionId) ?? session.OverviewUrl;
     }

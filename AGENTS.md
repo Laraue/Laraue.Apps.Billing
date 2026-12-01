@@ -140,7 +140,8 @@ route: `/api/payments/{provider}/notify` (GET or POST, the answer body is the pr
 `Payments:Redirects:Services:{ServiceId}`, or to the global `Payments:Redirects:SuccessUrl`/`FailUrl` when the
 payment cannot be identified - the success page proves nothing, only a notification pays). Providers are registered in `WebApiServices`'
 `AddWebApiServices(configuration)` and `InternalApiServices`' `AddInternalApiServices(configuration)`; options are
-validated lazily, on first use. **Paddle is the only provider** (BRD-394 decision 15: Robokassa, RUB, was removed;
+validated lazily, on first use. Providers and `IPaymentProviderRegistry` are **scoped**: a provider may depend on
+scoped or transient services (Paddle takes its typed HTTP client), which a singleton would capture. **Paddle is the only provider** (BRD-394 decision 15: Robokassa, RUB, was removed;
 customers who can only pay with a Russian card are not served). `Payments:DefaultProvider` is `paddle`. The checked-in
 `appsettings.json` of both hosts carry the sandbox's `Payments:Paddle` (environment, currency, price ids); the secrets
 (`ApiKey`, `ClientToken`, `WebhookSecret`) come from the deployment, or locally from the git-ignored

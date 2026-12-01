@@ -26,7 +26,9 @@ public static class ServiceCollectionExtensions
                 .ValidateDataAnnotations();
 
             services.TryAddScoped<IStorageQuotaService, StorageQuotaService>();
-            services.TryAddSingleton<IPaymentProviderRegistry, PaymentProviderRegistry>();
+            // Scoped like the providers it holds: a provider may depend on scoped or transient services (e.g. a typed
+            // HTTP client), which a singleton would capture.
+            services.TryAddScoped<IPaymentProviderRegistry, PaymentProviderRegistry>();
             services.TryAddScoped<IPaymentFulfillment, PaymentFulfillmentService>();
             services.TryAddScoped<IProviderSubscriptionEvents, ProviderSubscriptionEvents>();
             services.TryAddScoped<ISubscriptionChangeService, SubscriptionChangeService>();

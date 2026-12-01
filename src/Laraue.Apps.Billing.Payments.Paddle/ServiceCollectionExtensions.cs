@@ -44,7 +44,7 @@ public static class ServiceCollectionExtensions
         public IServiceCollection AddPaddlePaymentProvider(IConfiguration configuration)
         {
             services.AddPaddle(configuration);
-            services.TryAddEnumerable(ServiceDescriptor.Singleton<IPaymentProvider, PaddlePaymentProvider>());
+            services.TryAddEnumerable(ServiceDescriptor.Scoped<IPaymentProvider, PaddlePaymentProvider>());
             services.AddHostedService<PaddlePriceCheck>();
 
             return services;
