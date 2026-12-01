@@ -32,20 +32,19 @@ public class CorePaymentServiceTests : BillingIntegrationTest
             CreateRequest(PaymentKind.Subscription, PersonalPlusTariffId, userId),
             CancellationToken.None);
 
-        // 4 USD at the seeded RUB rate (0.012), rounded up to a whole ruble.
         var payment = await Context.Payments.AsNoTracking().SingleAsync(x => x.Id == checkout.PaymentId);
         Assert.Equal(PaymentStatus.Pending, payment.Status);
-        Assert.Equal("robokassa", payment.Provider);
-        Assert.Equal(33_400, payment.AmountMinorUnits);
-        Assert.Equal("RUB", payment.CurrencyCode);
+        Assert.Equal("paddle", payment.Provider);
+        Assert.Equal(400, payment.AmountMinorUnits);
+        Assert.Equal("USD", payment.CurrencyCode);
         Assert.Equal(PersonalPlusTariffId, payment.TariffId);
         Assert.Null(payment.TokenPackId);
         Assert.Equal(userId, payment.PaidEntityId);
         Assert.Equal(userId, payment.OwnerId);
 
-        Assert.StartsWith("https://auth.robokassa.ru/Merchant/Index.aspx?", checkout.Url);
-        Assert.Contains("OutSum=334.00", checkout.Url);
-        Assert.Contains($"Shp_paymentId={checkout.PaymentId}", checkout.Url);
+        // The Paddle transaction is the payment's provider reference; its checkout url is the payment link.
+        Assert.NotNull(payment.ProviderPaymentId);
+        Assert.Equal(FakePaddleApiClient.CheckoutBaseUrl + payment.ProviderPaymentId, checkout.Url);
     }
 
     [Fact]
@@ -55,12 +54,11 @@ public class CorePaymentServiceTests : BillingIntegrationTest
             CreateRequest(PaymentKind.TokenPack, SmallTokenPackId, Guid.NewGuid()),
             CancellationToken.None);
 
-        // 3 USD -> 250 RUB.
         var payment = await Context.Payments.AsNoTracking().SingleAsync(x => x.Id == checkout.PaymentId);
         Assert.Equal(PaymentKind.TokenPack, payment.Kind);
         Assert.Equal(SmallTokenPackId, payment.TokenPackId);
         Assert.Null(payment.TariffId);
-        Assert.Equal(25_000, payment.AmountMinorUnits);
+        Assert.Equal(300, payment.AmountMinorUnits);
     }
 
     [Fact]
@@ -90,8 +88,7 @@ public class CorePaymentServiceTests : BillingIntegrationTest
 
         var payment = await Context.Payments.AsNoTracking().SingleAsync(x => x.Id == checkout.PaymentId);
         Assert.Equal(TeamTariffId, payment.TariffId);
-        // 6 USD -> 500 RUB.
-        Assert.Equal(50_000, payment.AmountMinorUnits);
+        Assert.Equal(600, payment.AmountMinorUnits);
     }
 
     [Fact]
@@ -106,7 +103,7 @@ public class CorePaymentServiceTests : BillingIntegrationTest
     public async Task CreateAsync_ShouldThrow_WhenProviderDoesNotSupportCurrency()
     {
         await Assert.ThrowsAsync<BadRequestException>(() => _paymentService.CreateAsync(
-            CreateRequest(PaymentKind.Subscription, PersonalPlusTariffId, Guid.NewGuid(), currencyCode: "USD"),
+            CreateRequest(PaymentKind.Subscription, PersonalPlusTariffId, Guid.NewGuid(), currencyCode: "EUR"),
             CancellationToken.None));
     }
 
@@ -131,7 +128,7 @@ public class CorePaymentServiceTests : BillingIntegrationTest
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _paymentService.HandleNotificationAsync(
-            "robokassa",
+            "paddle",
             request,
             CancellationToken.None));
     }
@@ -141,7 +138,7 @@ public class CorePaymentServiceTests : BillingIntegrationTest
         Guid itemId,
         Guid paidEntityId,
         bool isOrganization = false,
-        string currencyCode = "RUB") => new()
+        string currencyCode = "USD") => new()
     {
         ServiceId = ServiceId.LaraueBoards,
         Kind = kind,

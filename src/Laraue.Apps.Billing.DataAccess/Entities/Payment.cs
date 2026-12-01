@@ -60,7 +60,7 @@ public class Payment
     public PaymentStatus Status { get; set; }
 
     /// <summary>
-    /// Code of the provider that processes this payment, e.g. <c>robokassa</c>.
+    /// Code of the provider that processes this payment, e.g. <c>paddle</c> (older payments may name a provider that is no longer registered, e.g. <c>robokassa</c>).
     /// </summary>
     [MaxLength(32)]
     public required string Provider { get; set; }
@@ -119,4 +119,14 @@ public enum PaymentStatus
     /// the worker, not by the provider. Not final: a notification that the customer did pay still fulfils it.
     /// </summary>
     Expired,
+
+    /// <summary>
+    /// Paid, then fully refunded: what it bought was taken back.
+    /// </summary>
+    Refunded,
+
+    /// <summary>
+    /// Paid, then disputed by the customer's bank (a chargeback): what it bought was taken back.
+    /// </summary>
+    ChargedBack,
 }

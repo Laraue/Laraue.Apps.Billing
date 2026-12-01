@@ -62,6 +62,10 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("subscription_tokens_count");
 
+                    b.Property<DateTime?>("TokensPeriodEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tokens_period_ends_at");
+
                     b.HasKey("SubscriptionId")
                         .HasName("pk_balance_subscription_tokens");
 
@@ -331,6 +335,94 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
                     b.ToTable("payments", (string)null);
                 });
 
+            modelBuilder.Entity("Laraue.Apps.Billing.DataAccess.Entities.PaymentProviderCustomer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderCustomerId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("provider_customer_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_provider_customers");
+
+                    b.HasIndex("Provider", "OwnerId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payment_provider_customers_provider_owner_id");
+
+                    b.ToTable("payment_provider_customers", (string)null);
+                });
+
+            modelBuilder.Entity("Laraue.Apps.Billing.DataAccess.Entities.PaymentProviderEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("event_id");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("event_type");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("integer")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid?>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_provider_events");
+
+                    b.HasIndex("Provider", "EventId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payment_provider_events_provider_event_id");
+
+                    b.ToTable("payment_provider_events", (string)null);
+                });
+
             modelBuilder.Entity("Laraue.Apps.Billing.DataAccess.Entities.PurchasedTokenPack", b =>
                 {
                     b.Property<Guid>("Id")
@@ -345,6 +437,10 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
                     b.Property<Guid>("PaidEntityId")
                         .HasColumnType("uuid")
                         .HasColumnName("paid_entity_id");
+
+                    b.Property<Guid?>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
 
                     b.Property<DateTime>("PurchasedAt")
                         .HasColumnType("timestamp with time zone")
@@ -477,6 +573,10 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AutoRenews")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_renews");
+
                     b.Property<DateTime?>("CurrentPeriodFinishesAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("current_period_finishes_at");
@@ -485,6 +585,10 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("current_period_started_at");
 
+                    b.Property<bool>("HasScheduledChange")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_scheduled_change");
+
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
@@ -492,6 +596,28 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
                     b.Property<Guid>("PaidEntityId")
                         .HasColumnType("uuid")
                         .HasColumnName("paid_entity_id");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderSubscriptionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("provider_subscription_id");
+
+                    b.Property<DateTime?>("ProviderUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("provider_updated_at");
+
+                    b.Property<Guid?>("ScheduledStorageAddonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scheduled_storage_addon_id");
+
+                    b.Property<Guid?>("ScheduledTariffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scheduled_tariff_id");
 
                     b.Property<int?>("Seats")
                         .HasColumnType("integer")
@@ -521,6 +647,10 @@ namespace Laraue.Apps.Billing.DataAccess.Migrations
 
                     b.HasIndex("TariffId")
                         .HasDatabaseName("ix_subscriptions_tariff_id");
+
+                    b.HasIndex("Provider", "ProviderSubscriptionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_subscriptions_provider_provider_subscription_id");
 
                     b.HasIndex("ServiceId", "PaidEntityId")
                         .HasDatabaseName("ix_subscriptions_service_id_paid_entity_id");

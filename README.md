@@ -62,9 +62,9 @@ this is trusted service-to-service traffic, not public-facing.
 ```
 GET http://localhost:5262/api/tariffs?serviceId=LaraueBoards&currencyCode=USD
 ```
-`serviceId` is `LaraueBoards` or `MarkdownTranslator`; `currencyCode` is `USD` or `RUB` today (see
-`CurrencyRatesData` for the full seeded list). Both are validated - an unknown service or currency
-code returns `400 Bad Request`.
+`serviceId` is `LaraueBoards` or `MarkdownTranslator`; `currencyCode` can only be `USD` (the currency Paddle, the
+only payment provider, charges in; it is also the default). Both are validated - an unknown service or a currency no
+provider charges in returns `400 Bad Request`.
 
 ## Running tests
 
@@ -84,12 +84,13 @@ price on read - there's no per-currency price column to keep in sync. See
 
 ## Payments
 
-A service starts a payment over gRPC (`payment.proto`), naming the tariff or token pack; Billing prices it
-itself, stores a pending `Payment` and returns the payment provider's address. The provider calls Billing
-back on public addresses, `/api/payments/{provider}/notify` (the server-to-server result, which is the only
-proof of payment) and `/success` / `/fail` (where the customer returns). On a success or fail return Billing
-finds the payment and redirects the customer to the pages configured for its service in
-`Payments:Redirects:Services:{ServiceId}`.
+Payments go through [Paddle](https://www.paddle.com/) (Merchant of Record, USD). A service starts a payment over gRPC
+(`payment.proto`), naming the tariff or token pack; Billing prices it itself, stores a pending `Payment`, creates a
+Paddle transaction and returns its checkout address (the default payment link, a page with Paddle.js). Paddle calls
+Billing back with signed webhooks on `/api/payments/paddle/notify`, the only proof of payment: the first payment
+activates the plan and links it to the Paddle subscription, which then renews it by itself until it is cancelled.
+Both hosts need `Payments:Paddle` (sandbox ids are checked in; the API key, client token and webhook secret come from
+the deployment, or locally from the git-ignored `appsettings.Development.json`).
 
 Tariffs (`GET /api/tariffs`) and token packs (`GET /api/token-packs`) are offered, and checkouts routed, only in
 currencies a registered provider can charge in. How the

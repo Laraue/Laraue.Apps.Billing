@@ -104,9 +104,42 @@ public class CorePaymentService(
     IPaymentFulfillment fulfillment,
     IDateTimeProvider dateTimeProvider,
     IStorageQuotaService storageQuotaService,
+    IProviderSubscriptionEvents providerSubscriptionEvents,
     BillingMetrics metrics,
     ILogger<CorePaymentService> logger) : ICorePaymentService
 {
+    /// <summary>
+    /// After a payment is fulfilled: links the subscription it activated to the provider's subscription that will
+    /// renew it, and remembers the payer's customer at the provider, when the provider reported them.
+    /// </summary>
+    private async Task LinkToProviderAsync(
+        Payment payment,
+        PaymentNotification notification,
+        PaymentFulfillmentResult fulfilled,
+        CancellationToken cancellationToken)
+    {
+        // Saved first: the link reads the subscription the fulfilment has just added.
+        await context.SaveChangesAsync(cancellationToken);
+
+        if (notification.ProviderSubscriptionId is { } providerSubscriptionId && fulfilled.SubscriptionId is { } subscriptionId)
+        {
+            await providerSubscriptionEvents.LinkAsync(
+                payment.Provider,
+                subscriptionId,
+                providerSubscriptionId,
+                cancellationToken);
+        }
+
+        if (notification.ProviderCustomerId is { } providerCustomerId)
+        {
+            await providerSubscriptionEvents.SaveCustomerAsync(
+                payment.Provider,
+                payment.OwnerId,
+                providerCustomerId,
+                cancellationToken);
+        }
+    }
+
     public async Task<PaymentCheckout> CreateAsync(CreatePaymentRequest request, CancellationToken cancellationToken)
     {
         var currencyCode = request.CurrencyCode.ToUpperInvariant();
@@ -138,6 +171,11 @@ public class CorePaymentService(
             throw new BadRequestException(
                 nameof(request.CurrencyCode),
                 string.Format(Errors.PaymentProviderCurrencyNotSupported, provider.Code, currencyCode));
+        }
+
+        if (request.Kind == PaymentKind.Subscription)
+        {
+            await EnsureNoRenewingPlanAsync(request, cancellationToken);
         }
 
         var item = await GetItemAsync(request, cancellationToken);
@@ -188,10 +226,18 @@ public class CorePaymentService(
 
         var paymentId = Guid.NewGuid();
 
+        var providerCustomerId = await context.PaymentProviderCustomers
+            .Where(x => x.Provider == provider.Code && x.OwnerId == request.OwnerId)
+            .Select(x => x.ProviderCustomerId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        Guid?[] itemIds = [request.ItemId, request.Kind == PaymentKind.Subscription ? request.StorageAddonId : null];
+
         logger.LogInformation(
-            "Asking provider {Provider} for a checkout of payment {PaymentId}",
+            "Asking provider {Provider} for a checkout of payment {PaymentId}, provider customer {ProviderCustomerId}",
             provider.Code,
-            paymentId);
+            paymentId,
+            providerCustomerId);
 
         var checkout = await provider.CreateCheckoutAsync(
             new PaymentCheckoutRequest
@@ -201,6 +247,11 @@ public class CorePaymentService(
                 CurrencyCode = currencyCode,
                 Description = item.Title,
                 ReturnUrl = request.ReturnUrl,
+                ItemIds = itemIds.OfType<Guid>().ToList(),
+                ServiceId = request.ServiceId,
+                PaidEntityId = request.PaidEntityId,
+                OwnerId = request.OwnerId,
+                ProviderCustomerId = providerCustomerId,
             },
             cancellationToken);
 
@@ -301,6 +352,11 @@ public class CorePaymentService(
     private sealed class NotificationTrace
     {
         public string Result { get; set; } = BillingMetrics.NotificationError;
+
+        /// <summary>
+        /// The payment the notification turned out to be about, once found.
+        /// </summary>
+        public Guid? PaymentId { get; set; }
     }
 
     private async Task<PaymentNotificationResult> HandleNotificationCoreAsync(
@@ -319,6 +375,11 @@ public class CorePaymentService(
             string.Join(", ", request.Parameters.Keys),
             string.Join(", ", request.Headers.Keys),
             request.Body?.Length ?? 0);
+
+        if (provider is IPaymentEventProvider eventProvider)
+        {
+            return await HandleEventAsync(eventProvider, request, trace, cancellationToken);
+        }
 
         PaymentNotification notification;
         try
@@ -345,7 +406,166 @@ public class CorePaymentService(
             notification.AmountMinorUnits,
             notification.CurrencyCode);
 
+        return await ApplyNotificationAsync(provider, notification, trace, cancellationToken);
+    }
+
+    /// <summary>
+    /// Records an event of a provider that notifies with events, once per event id, and applies the payment
+    /// outcome it carries. A repeated delivery is acknowledged without being applied again.
+    /// </summary>
+    private async Task<PaymentNotificationResult> HandleEventAsync(
+        IPaymentEventProvider provider,
+        PaymentNotificationRequest request,
+        NotificationTrace trace,
+        CancellationToken cancellationToken)
+    {
+        ProviderEvent providerEvent;
+        try
+        {
+            providerEvent = provider.ParseEvent(request);
+        }
+        catch (Exception ex)
+        {
+            trace.Result = BillingMetrics.NotificationInvalidSignature;
+
+            logger.LogWarning(
+                ex,
+                "A {Provider} event was rejected while being parsed or verified",
+                provider.Code);
+            throw;
+        }
+
+        logger.LogInformation(
+            "{Provider} event {EventId} parsed: type {EventType}, occurred at {OccurredAt}, payment {PaymentId}, provider payment id {ProviderPaymentId}, outcome {Outcome}",
+            provider.Code,
+            providerEvent.EventId,
+            providerEvent.EventType,
+            providerEvent.OccurredAt,
+            providerEvent.Payment?.PaymentId,
+            providerEvent.Payment?.ProviderPaymentId,
+            providerEvent.Payment?.Outcome);
+
+        // Two deliveries of the same event wait for each other here, so only the first applies it.
+        await context.Database.PgAdvisoryXactLock(
+            $"payment-event:{provider.Code}:{providerEvent.EventId}",
+            cancellationToken);
+
+        var alreadyReceived = await context.PaymentProviderEvents
+            .AnyAsync(x => x.Provider == provider.Code && x.EventId == providerEvent.EventId, cancellationToken);
+
+        if (alreadyReceived)
+        {
+            trace.Result = BillingMetrics.NotificationDuplicateEvent;
+
+            logger.LogInformation(
+                "{Provider} event {EventId} was already received, acknowledging it again without applying it",
+                provider.Code,
+                providerEvent.EventId);
+
+            return new PaymentNotificationResult(string.Empty);
+        }
+
+        PaymentNotificationResult result;
+        PaymentProviderEventOutcome outcome;
+
+        if (providerEvent.Payment is { } notification)
+        {
+            result = await ApplyNotificationAsync(provider, notification, trace, cancellationToken);
+            outcome = PaymentProviderEventOutcome.Handled;
+        }
+        else if (providerEvent.Renewal is { } renewal)
+        {
+            try
+            {
+                trace.PaymentId = await providerSubscriptionEvents.RenewAsync(provider.Code, renewal, cancellationToken);
+            }
+            catch (BadRequestException)
+            {
+                trace.Result = BillingMetrics.NotificationAmountMismatch;
+                throw;
+            }
+
+            result = new PaymentNotificationResult(string.Empty);
+            outcome = trace.PaymentId is null ? PaymentProviderEventOutcome.NotHandled : PaymentProviderEventOutcome.Handled;
+            trace.Result = trace.PaymentId is null ? BillingMetrics.NotificationNotFound : BillingMetrics.NotificationAccepted;
+        }
+        else if (providerEvent.Charge is { } charge)
+        {
+            trace.PaymentId = await providerSubscriptionEvents.RecordChargeAsync(provider.Code, charge, cancellationToken);
+            result = new PaymentNotificationResult(string.Empty);
+            outcome = trace.PaymentId is null ? PaymentProviderEventOutcome.NotHandled : PaymentProviderEventOutcome.Handled;
+            trace.Result = trace.PaymentId is null ? BillingMetrics.NotificationNotFound : BillingMetrics.NotificationAccepted;
+        }
+        else if (providerEvent.Reversal is { Kind: ProviderPaymentReversalKind.Chargeback } or { IsFull: true, IsFinal: true })
+        {
+            trace.PaymentId = await providerSubscriptionEvents.ReverseAsync(
+                provider.Code,
+                providerEvent.Reversal,
+                cancellationToken);
+            result = new PaymentNotificationResult(string.Empty);
+            outcome = trace.PaymentId is null ? PaymentProviderEventOutcome.NotHandled : PaymentProviderEventOutcome.Handled;
+            trace.Result = trace.PaymentId is null ? BillingMetrics.NotificationNotFound : BillingMetrics.NotificationAccepted;
+        }
+        else if (providerEvent.Subscription is { } change)
+        {
+            var applied = await providerSubscriptionEvents.ChangeAsync(
+                provider.Code,
+                change,
+                providerEvent.OccurredAt,
+                cancellationToken);
+
+            result = new PaymentNotificationResult(string.Empty);
+            outcome = applied ? PaymentProviderEventOutcome.Handled : PaymentProviderEventOutcome.NotHandled;
+            trace.Result = applied ? BillingMetrics.NotificationAccepted : BillingMetrics.NotificationIgnored;
+        }
+        else
+        {
+            trace.Result = BillingMetrics.NotificationIgnored;
+            result = new PaymentNotificationResult(string.Empty);
+            outcome = PaymentProviderEventOutcome.NotHandled;
+
+            logger.LogInformation(
+                "{Provider} event {EventId} of type {EventType} is not acted on, recording and acknowledging it",
+                provider.Code,
+                providerEvent.EventId,
+                providerEvent.EventType);
+        }
+
+        context.PaymentProviderEvents.Add(new PaymentProviderEvent
+        {
+            Id = Guid.NewGuid(),
+            Provider = provider.Code,
+            EventId = providerEvent.EventId,
+            EventType = providerEvent.EventType,
+            OccurredAt = providerEvent.OccurredAt,
+            ReceivedAt = dateTimeProvider.UtcNow,
+            Outcome = outcome,
+            PaymentId = trace.PaymentId,
+        });
+
+        await context.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation(
+            "{Provider} event {EventId} recorded as {Outcome}",
+            provider.Code,
+            providerEvent.EventId,
+            outcome);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Applies a verified notification to the payment it is about: fulfils it when paid, records a failure or a
+    /// cancellation otherwise. Safe to repeat: a paid payment is never fulfilled again.
+    /// </summary>
+    private async Task<PaymentNotificationResult> ApplyNotificationAsync(
+        IPaymentProvider provider,
+        PaymentNotification notification,
+        NotificationTrace trace,
+        CancellationToken cancellationToken)
+    {
         var paymentId = await FindPaymentIdAsync(provider.Code, notification, trace, cancellationToken);
+        trace.PaymentId = paymentId;
 
         // Two deliveries of the same notification must not fulfil the payment twice.
         await context.Database.PgAdvisoryPaymentXactLock(paymentId, cancellationToken);
@@ -382,10 +602,12 @@ public class CorePaymentService(
 
             logger.LogInformation("Fulfilling payment {PaymentId}", payment.Id);
 
-            await fulfillment.FulfillAsync(payment, cancellationToken);
+            var fulfilled = await fulfillment.FulfillAsync(payment, cancellationToken);
 
             payment.Status = PaymentStatus.Paid;
             payment.PaidAt = dateTimeProvider.UtcNow;
+
+            await LinkToProviderAsync(payment, notification, fulfilled, cancellationToken);
 
             metrics.RecordPaymentCompleted(payment.Provider, payment.Kind, PaymentStatus.Paid);
             metrics.RecordPaymentAmount(payment.Provider, payment.CurrencyCode, payment.AmountMinorUnits);
@@ -497,17 +719,25 @@ public class CorePaymentService(
         var currencyMatches = notification.CurrencyCode is null
             || string.Equals(notification.CurrencyCode, payment.CurrencyCode, StringComparison.OrdinalIgnoreCase);
 
-        if (!amountMatches || !currencyMatches)
+        Guid?[] paidFor = [payment.TariffId, payment.StorageAddonId, payment.TokenPackId];
+        var expectedItemIds = paidFor.OfType<Guid>().Order().ToList();
+
+        var itemsMatch = notification.ItemIds is null
+            || notification.ItemIds.Order().SequenceEqual(expectedItemIds);
+
+        if (!amountMatches || !currencyMatches || !itemsMatch)
         {
             trace.Result = BillingMetrics.NotificationAmountMismatch;
 
             logger.LogWarning(
-                "Notification does not match payment {PaymentId}: expected {ExpectedAmountMinorUnits} {ExpectedCurrencyCode}, got {AmountMinorUnits} {CurrencyCode}",
+                "Notification does not match payment {PaymentId}: expected {ExpectedAmountMinorUnits} {ExpectedCurrencyCode} for items {ExpectedItemIds}, got {AmountMinorUnits} {CurrencyCode} for items {ItemIds}",
                 payment.Id,
                 payment.AmountMinorUnits,
                 payment.CurrencyCode,
+                string.Join(", ", expectedItemIds),
                 notification.AmountMinorUnits,
-                notification.CurrencyCode);
+                notification.CurrencyCode,
+                notification.ItemIds is null ? null : string.Join(", ", notification.ItemIds));
 
             throw new BadRequestException(
                 nameof(notification),
@@ -547,18 +777,44 @@ public class CorePaymentService(
     /// <summary>
     /// Only an active, paid tariff of the requested service and kind (personal or team) can be bought.
     /// </summary>
+    /// <summary>
+    /// A plan a provider renews by itself is changed, not bought again: a second checkout would start a second
+    /// provider subscription that charges in parallel. A plan whose renewal was cancelled can be bought again.
+    /// </summary>
+    private async Task EnsureNoRenewingPlanAsync(CreatePaymentRequest request, CancellationToken cancellationToken)
+    {
+        var now = dateTimeProvider.UtcNow;
+        var renewing = await context.Subscriptions
+            .Where(x => x.ServiceId == request.ServiceId
+                && x.PaidEntityId == request.PaidEntityId
+                && x.Status == SubscriptionStatus.Active
+                && x.AutoRenews
+                && x.CurrentPeriodFinishesAt > now)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (renewing is null)
+        {
+            return;
+        }
+
+        logger.LogWarning(
+            "Payment refused: paid entity {PaidEntityId} of service {ServiceId} has subscription {SubscriptionId} that renews by itself; the plan is changed, not bought again",
+            request.PaidEntityId,
+            request.ServiceId,
+            renewing);
+
+        throw new BadRequestException(nameof(request.ItemId), Errors.PlanRenewsChangeInstead);
+    }
+
     private async Task<PaymentItem?> GetTariffItemAsync(CreatePaymentRequest request, CancellationToken cancellationToken)
     {
-        var belongsToService = request.ServiceId switch
-        {
-            ServiceId.LaraueBoards when request.IsOrganization => await context.LaraueBoardsTeamTariffs
-                .AnyAsync(x => x.Id == request.ItemId, cancellationToken),
-            ServiceId.LaraueBoards => await context.LaraueBoardsPersonalTariffs
-                .AnyAsync(x => x.Id == request.ItemId, cancellationToken),
-            ServiceId.MarkdownTranslator when !request.IsOrganization => await context.MarkdownTranslatorPersonalTariffs
-                .AnyAsync(x => x.Id == request.ItemId, cancellationToken),
-            _ => false,
-        };
+        var belongsToService = await SaleableTariffs.BelongsToServiceAsync(
+            context,
+            request.ServiceId,
+            request.IsOrganization,
+            request.ItemId,
+            cancellationToken);
 
         if (!belongsToService)
         {

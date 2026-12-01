@@ -47,9 +47,9 @@ public class StorageAddonsTests : BillingIntegrationTest
             CreateRequest(PersonalPlusTariffId, Guid.NewGuid()) with { StorageAddonId = Addon10GbId },
             CancellationToken.None);
 
-        // 4 + 1 USD at the seeded RUB rate (0.012), rounded up to a whole ruble.
+        // 4 + 1 USD, one payment.
         var payment = await Context.Payments.AsNoTracking().SingleAsync(x => x.Id == checkout.PaymentId);
-        Assert.Equal(41_700, payment.AmountMinorUnits);
+        Assert.Equal(500, payment.AmountMinorUnits);
         Assert.Equal(PersonalPlusTariffId, payment.TariffId);
         Assert.Equal(Addon10GbId, payment.StorageAddonId);
     }
@@ -177,10 +177,10 @@ public class StorageAddonsTests : BillingIntegrationTest
             OwnerId = userId,
             TariffId = PersonalPlusTariffId,
             StorageAddonId = storageAddonId,
-            AmountMinorUnits = 41_700,
-            CurrencyCode = "RUB",
+            AmountMinorUnits = 500,
+            CurrencyCode = "USD",
             Status = PaymentStatus.Pending,
-            Provider = "robokassa",
+            Provider = "paddle",
             CreatedAt = DateTime.UtcNow,
         };
 
@@ -208,6 +208,6 @@ public class StorageAddonsTests : BillingIntegrationTest
         PaidEntityId = paidEntityId,
         IsOrganization = isOrganization,
         OwnerId = paidEntityId,
-        CurrencyCode = "RUB",
+        CurrencyCode = "USD",
     };
 }

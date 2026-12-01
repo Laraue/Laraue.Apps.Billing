@@ -1,5 +1,7 @@
 syntax = "proto3";
 
+import "google/protobuf/timestamp.proto";
+
 option csharp_namespace = "Laraue.Apps.Billing.Internal.Contracts";
 package laraue.apps.billing.internal.v1;
 
@@ -17,6 +19,21 @@ package laraue.apps.billing.internal.v1;
 service PaymentService {
   rpc CreatePersonalCheckout (CreatePersonalCheckoutRequest) returns (CreateCheckoutResponse);
   rpc CreateOrganizationCheckout (CreateOrganizationCheckoutRequest) returns (CreateCheckoutResponse);
+
+  // Changes the tariff or storage add-on of a plan the provider renews by itself (BRD-394). An upgrade applies now
+  // and charges the prorated difference (nothing under $1); a downgrade applies at the end of the paid period; the
+  // current plan again withdraws a scheduled downgrade. A Free plan is not changed: it is bought with a checkout.
+  rpc ChangePersonalSubscription (ChangePersonalSubscriptionRequest) returns (ChangeSubscriptionResponse);
+  rpc ChangeOrganizationSubscription (ChangeOrganizationSubscriptionRequest) returns (ChangeSubscriptionResponse);
+
+  // What the change would do (charge now, effective date, or refusal), with nothing applied.
+  rpc PreviewPersonalSubscriptionChange (ChangePersonalSubscriptionRequest) returns (ChangeSubscriptionResponse);
+  rpc PreviewOrganizationSubscriptionChange (ChangeOrganizationSubscriptionRequest) returns (ChangeSubscriptionResponse);
+
+  // A short-lived link to the provider's page where the payer manages the plan (cancel, resume, card, invoices).
+  // Empty when the plan is not one a provider renews. The link is a credential: don't log it.
+  rpc GetPersonalManagementUrl (GetPersonalManagementUrlRequest) returns (ManagementUrlResponse);
+  rpc GetOrganizationManagementUrl (GetOrganizationManagementUrlRequest) returns (ManagementUrlResponse);
 }
 
 enum PaymentItemKind {
@@ -79,4 +96,65 @@ message StorageOverLimit {
   int64 usage_bytes = 1;
   // The storage the tariff and add-on would give.
   int64 quota_bytes = 2;
+}
+
+message ChangePersonalSubscriptionRequest {
+  string user_id = 1;
+  string tariff_id = 2;
+  // The add-on (empty for none) and the storage used, as for a checkout.
+  StorageCheckout storage = 3;
+}
+
+message ChangeOrganizationSubscriptionRequest {
+  string organization_id = 1;
+  string user_id = 2;
+  string tariff_id = 3;
+  StorageCheckout storage = 4;
+}
+
+enum SubscriptionChangeOutcome {
+  SUBSCRIPTION_CHANGE_OUTCOME_UNSPECIFIED = 0;
+  // The plan is on the new tariff from now.
+  SUBSCRIPTION_CHANGE_OUTCOME_APPLIED = 1;
+  // The plan switches at effective_at, the end of the paid period.
+  SUBSCRIPTION_CHANGE_OUTCOME_SCHEDULED = 2;
+  // The plan already is what was asked for; a scheduled downgrade, if any, is withdrawn.
+  SUBSCRIPTION_CHANGE_OUTCOME_UNCHANGED = 3;
+  SUBSCRIPTION_CHANGE_OUTCOME_REFUSED = 4;
+}
+
+enum SubscriptionChangeRefusal {
+  SUBSCRIPTION_CHANGE_REFUSAL_UNSPECIFIED = 0;
+  SUBSCRIPTION_CHANGE_REFUSAL_ITEM_NOT_FOR_SALE = 1;
+  // Free or paid period by period: buy a plan with a checkout.
+  SUBSCRIPTION_CHANGE_REFUSAL_NO_RENEWING_PLAN = 2;
+  // The renewal is cancelled: resume it first.
+  SUBSCRIPTION_CHANGE_REFUSAL_RENEWAL_CANCELLED = 3;
+  // storage_over_limit says by how much.
+  SUBSCRIPTION_CHANGE_REFUSAL_STORAGE_OVER_LIMIT = 4;
+  // The provider refused, e.g. the card was declined or the subscription is past due.
+  SUBSCRIPTION_CHANGE_REFUSAL_PROVIDER_REFUSED = 5;
+}
+
+message ChangeSubscriptionResponse {
+  SubscriptionChangeOutcome outcome = 1;
+  // Charged now (in a preview: to be charged) in minor units of currency_code, tax included; 0 when nothing is.
+  int64 charged_minor_units = 2;
+  string currency_code = 3;
+  // Set with SUBSCRIPTION_CHANGE_OUTCOME_SCHEDULED.
+  google.protobuf.Timestamp effective_at = 4;
+  SubscriptionChangeRefusal refusal = 5;
+  StorageOverLimit storage_over_limit = 6;
+}
+
+message GetPersonalManagementUrlRequest {
+  string user_id = 1;
+}
+
+message GetOrganizationManagementUrlRequest {
+  string organization_id = 1;
+}
+
+message ManagementUrlResponse {
+  string url = 1;
 }

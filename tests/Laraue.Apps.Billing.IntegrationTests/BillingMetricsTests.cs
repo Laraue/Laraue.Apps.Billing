@@ -1,6 +1,4 @@
 using System.Diagnostics.Metrics;
-using System.Security.Cryptography;
-using System.Text;
 using Laraue.Apps.Billing.DataAccess.Data;
 using Laraue.Apps.Billing.DataAccess.Entities;
 using Laraue.Apps.Billing.IntegrationTests.Infrastructure;
@@ -69,7 +67,7 @@ public class BillingMetricsTests : BillingIntegrationTest
         var metrics = await ScrapeAsync();
 
         Assert.Contains(SeriesLines(metrics, "billing_payments_created_total"), line =>
-            line.Contains("provider=\"robokassa\"") && line.Contains("kind=\"Subscription\"") && line.Contains("currency=\"RUB\""));
+            line.Contains("provider=\"paddle\"") && line.Contains("kind=\"Subscription\"") && line.Contains("currency=\"USD\""));
     }
 
     [Fact]
@@ -77,17 +75,18 @@ public class BillingMetricsTests : BillingIntegrationTest
     {
         var payment = await CreatePaymentAsync();
 
-        var response = await _host.CreateClient().GetAsync(BuildNotifyUrl(payment, "334.000000", "6001"));
+        var response = await PaddleWebhook.PostAsync(_host.CreateClient(), PaddleWebhook.TransactionCompleted(
+            $"evt_{Guid.NewGuid():N}", payment.ProviderPaymentId!, payment.Id, null, null, PaddleWebhook.PlusPriceId));
         response.EnsureSuccessStatusCode();
 
         var metrics = await ScrapeAsync();
 
         Assert.Contains(SeriesLines(metrics, "billing_payments_completed_total"), line =>
-            line.Contains("provider=\"robokassa\"") && line.Contains("status=\"Paid\""));
+            line.Contains("provider=\"paddle\"") && line.Contains("status=\"Paid\""));
         Assert.Contains(SeriesLines(metrics, "billing_payments_amount_total"), line =>
-            line.Contains("provider=\"robokassa\"") && line.Contains("currency=\"RUB\""));
+            line.Contains("provider=\"paddle\"") && line.Contains("currency=\"USD\""));
         Assert.Contains(SeriesLines(metrics, "billing_payment_notifications_total"), line =>
-            line.Contains("provider=\"robokassa\"") && line.Contains("result=\"accepted\""));
+            line.Contains("provider=\"paddle\"") && line.Contains("result=\"accepted\""));
         Assert.NotEmpty(SeriesLines(metrics, "billing_payment_notification_duration_seconds_count"));
     }
 
@@ -96,12 +95,15 @@ public class BillingMetricsTests : BillingIntegrationTest
     {
         var payment = await CreatePaymentAsync();
 
-        await _host.CreateClient().GetAsync(BuildNotifyUrl(payment, "334.000000", "6002", signature: "bad"));
+        await PaddleWebhook.PostAsync(
+            _host.CreateClient(),
+            PaddleWebhook.TransactionCompleted($"evt_{Guid.NewGuid():N}", payment.ProviderPaymentId!, payment.Id, null, null, PaddleWebhook.PlusPriceId),
+            secret: "not_our_secret");
 
         var metrics = await ScrapeAsync();
 
         Assert.Contains(SeriesLines(metrics, "billing_payment_notifications_total"), line =>
-            line.Contains("provider=\"robokassa\"") && line.Contains("result=\"invalid_signature\""));
+            line.Contains("provider=\"paddle\"") && line.Contains("result=\"invalid_signature\""));
     }
 
     [Fact]
@@ -251,10 +253,10 @@ public class BillingMetricsTests : BillingIntegrationTest
             PaidEntityId = userId,
             OwnerId = userId,
             TariffId = PersonalPlusTariffId,
-            AmountMinorUnits = 33_400,
-            CurrencyCode = "RUB",
+            AmountMinorUnits = 400,
+            CurrencyCode = "USD",
             Status = status,
-            Provider = "robokassa",
+            Provider = "paddle",
             CreatedAt = DateTime.UtcNow - age,
         });
 
@@ -274,7 +276,7 @@ public class BillingMetricsTests : BillingIntegrationTest
                     PaidEntityId = userId,
                     IsOrganization = false,
                     OwnerId = userId,
-                    CurrencyCode = "RUB",
+                    CurrencyCode = "USD",
                 },
                 CancellationToken.None);
 
@@ -285,13 +287,4 @@ public class BillingMetricsTests : BillingIntegrationTest
 
     private static IEnumerable<string> SeriesLines(string metrics, string series)
         => metrics.Split('\n').Where(line => line.StartsWith(series + "{"));
-
-    private static string BuildNotifyUrl(Payment payment, string outSum, string invId, string? signature = null)
-    {
-        signature ??= Convert.ToHexStringLower(
-            MD5.HashData(Encoding.UTF8.GetBytes($"{outSum}:{invId}:pass2:Shp_paymentId={payment.Id}")));
-
-        return $"/api/payments/robokassa/notify?OutSum={outSum}&InvId={invId}"
-            + $"&Shp_paymentId={payment.Id}&SignatureValue={signature}";
-    }
 }

@@ -60,4 +60,10 @@
     <data name="StorageOverLimit" xml:space="preserve">
         <value>{0} bytes of storage are used, more than the {1} bytes the tariff and the add-on give.</value>
     </data>
+    <data name="RenewalItemsMismatch" xml:space="preserve">
+        <value>Renewal {0} charged other items than subscription {1} is for.</value>
+    </data>
+    <data name="PlanRenewsChangeInstead" xml:space="preserve">
+        <value>The plan renews by itself: change it instead of buying a new one.</value>
+    </data>
 </root>

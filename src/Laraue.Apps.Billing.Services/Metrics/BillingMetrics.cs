@@ -26,6 +26,16 @@ public sealed class BillingMetrics
     public const string NotificationNotFound = "not_found";
     public const string NotificationError = "error";
 
+    /// <summary>
+    /// A verified provider event Billing does not act on (yet): recorded and acknowledged.
+    /// </summary>
+    public const string NotificationIgnored = "ignored";
+
+    /// <summary>
+    /// A provider event received before, by its event id: acknowledged again, not applied.
+    /// </summary>
+    public const string NotificationDuplicateEvent = "duplicate_event";
+
     private readonly Counter<long> _tokensSpent;
     private readonly Counter<long> _tokenReservations;
     private readonly Counter<long> _paymentsCreated;
@@ -61,7 +71,7 @@ public sealed class BillingMetrics
 
         _paymentNotifications = meter.CreateCounter<long>(
             "billing.payment.notifications",
-            description: "Payment notifications received, by provider and result (accepted, duplicate, invalid_signature, amount_mismatch, not_found, error).");
+            description: "Payment notifications received, by provider and result (accepted, duplicate, duplicate_event, ignored, invalid_signature, amount_mismatch, not_found, error).");
 
         _paymentNotificationDuration = meter.CreateHistogram<double>(
             "billing.payment.notification.duration",

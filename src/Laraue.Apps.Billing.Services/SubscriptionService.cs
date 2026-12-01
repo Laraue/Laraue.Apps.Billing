@@ -150,6 +150,8 @@ public class SubscriptionService(
 
             var renewed = await RenewFreePeriodIfOverAsync(subscription, now, cancellationToken);
 
+            await ResetPaidTokensIfPeriodOverAsync(subscription, balance, now, cancellationToken);
+
             // A Free plan provisioned before the allowance existed has never been granted it either.
             grantMonthlyAllowance = renewed || balance.LastMonthlyGrantAt is null;
         }
@@ -327,6 +329,64 @@ public class SubscriptionService(
         return true;
     }
 
+    /// <summary>
+    /// A paid plan's tariff tokens belong to a month (<see cref="BalanceSubscriptionToken.TokensPeriodEndsAt"/>). The
+    /// first read after that month is over, while the plan is still paid (the active-subscription query already
+    /// leaves out a lapsed one), resets <see cref="BalanceSubscriptionToken.SubscriptionTokensCount"/> to the tariff's
+    /// monthly amount and moves the boundary past now. Unused tokens do not carry over; the ledger row is the net
+    /// change, like the Free allowance's. A plan from before token periods starts counting from its paid end.
+    /// </summary>
+    private async Task ResetPaidTokensIfPeriodOverAsync(
+        SubscriptionEntity subscription,
+        BalanceSubscriptionToken balance,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        if (subscription.CurrentPeriodFinishesAt is not { } paidUntil)
+        {
+            return;
+        }
+
+        if (balance.TokensPeriodEndsAt is null)
+        {
+            balance.TokensPeriodEndsAt = paidUntil;
+            return;
+        }
+
+        if (now < balance.TokensPeriodEndsAt)
+        {
+            return;
+        }
+
+        var monthlyAmount = await context.Tariffs
+            .Where(t => t.Id == subscription.TariffId)
+            .Select(t => t.IncludedTokensCount)
+            .SingleAsync(cancellationToken);
+
+        var boundary = balance.TokensPeriodEndsAt.Value;
+        while (boundary <= now)
+        {
+            boundary = boundary.AddMonths(1);
+        }
+
+        var delta = monthlyAmount - balance.SubscriptionTokensCount;
+        balance.SubscriptionTokensCount = monthlyAmount;
+        balance.TokensPeriodEndsAt = boundary;
+
+        context.TokenTransactions.Add(new TokenTransaction
+        {
+            Id = Guid.NewGuid(),
+            PaidEntityId = subscription.PaidEntityId,
+            OwnerId = subscription.OwnerId,
+            ServiceId = subscription.ServiceId,
+            Status = TokenSpentStatus.Confirmed,
+            Reason = TokenTransactionReason.TariffGrant,
+            CreatedAt = now,
+            FinishedAt = now,
+            Delta = delta,
+        });
+    }
+
     private Task<bool> IsFreeTariffAsync(Guid tariffId, CancellationToken cancellationToken) =>
         context.Tariffs.AnyAsync(
             t => t.Id == tariffId && t.IsFree && t.BillingPeriod == BillingPeriod.Forever,
@@ -348,8 +408,28 @@ public class SubscriptionService(
                 s.CurrentPeriodStartedAt,
                 s.CurrentPeriodFinishesAt,
                 IsFree = s.Tariff!.IsFree && s.Tariff.BillingPeriod == BillingPeriod.Forever,
+                s.AutoRenews,
+                s.HasScheduledChange,
+                s.ScheduledTariffId,
+                s.ScheduledStorageAddonId,
             })
             .SingleAsync(cancellationToken);
+
+        activeSubscription.AutoRenews = row.AutoRenews;
+
+        if (row is { HasScheduledChange: true, ScheduledTariffId: { } scheduledTariffId, CurrentPeriodFinishesAt: { } effectiveAt })
+        {
+            activeSubscription.ScheduledChange = new ScheduledPlanChange
+            {
+                TariffId = scheduledTariffId,
+                TariffCode = await context.Tariffs
+                    .Where(t => t.Id == scheduledTariffId)
+                    .Select(t => t.Title)
+                    .SingleAsync(cancellationToken),
+                StorageAddonId = row.ScheduledStorageAddonId,
+                EffectiveAt = effectiveAt,
+            };
+        }
 
         if (row.IsFree)
         {
@@ -532,6 +612,30 @@ public abstract record ActiveSubscription
     public DateTime? PeriodEndsAt { get; set; }
 
     public bool PeriodResets { get; set; }
+
+    /// <summary>
+    /// Whether the provider charges the next period by itself. False for Free and once the renewal is cancelled.
+    /// </summary>
+    public bool AutoRenews { get; set; }
+
+    /// <summary>
+    /// A downgrade waiting for the end of the paid period; null when none.
+    /// </summary>
+    public ScheduledPlanChange? ScheduledChange { get; set; }
+}
+
+/// <summary>
+/// The plan a subscription switches to at <see cref="EffectiveAt"/>, the end of its paid period.
+/// </summary>
+public sealed record ScheduledPlanChange
+{
+    public required Guid TariffId { get; init; }
+
+    public required string TariffCode { get; init; }
+
+    public Guid? StorageAddonId { get; init; }
+
+    public required DateTime EffectiveAt { get; init; }
 }
 
 public sealed record LaraueBoardsPersonalActiveSubscription : ActiveSubscription

@@ -13,7 +13,7 @@ public static class ServiceCollectionExtensions
     {
         /// <summary>
         /// Registers the provider-agnostic payment services. A host also registers the provider it
-        /// uses, e.g. <c>AddRobokassaPaymentProvider</c>, and sets <c>Payments:DefaultProvider</c>.
+        /// uses, e.g. <c>AddPaddlePaymentProvider</c>, and sets <c>Payments:DefaultProvider</c>.
         /// </summary>
         public IServiceCollection AddPaymentServices(IConfiguration configuration)
         {
@@ -28,6 +28,8 @@ public static class ServiceCollectionExtensions
             services.TryAddScoped<IStorageQuotaService, StorageQuotaService>();
             services.TryAddSingleton<IPaymentProviderRegistry, PaymentProviderRegistry>();
             services.TryAddScoped<IPaymentFulfillment, PaymentFulfillmentService>();
+            services.TryAddScoped<IProviderSubscriptionEvents, ProviderSubscriptionEvents>();
+            services.TryAddScoped<ISubscriptionChangeService, SubscriptionChangeService>();
             services.TryAddScoped<ICorePaymentService, CorePaymentService>();
 
             return services;

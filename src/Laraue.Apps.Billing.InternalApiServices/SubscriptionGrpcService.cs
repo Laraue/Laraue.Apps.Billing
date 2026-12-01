@@ -92,6 +92,18 @@ public sealed class SubscriptionGrpcService(DatabaseContext dbContext, ISubscrip
             response.PeriodEndsAt = Timestamp.FromDateTime(DateTime.SpecifyKind(periodEndsAt, DateTimeKind.Utc));
         }
 
+        response.AutoRenews = subscription.AutoRenews;
+        if (subscription.ScheduledChange is { } scheduled)
+        {
+            response.ScheduledChange = new Internal.Contracts.ScheduledSubscriptionChange
+            {
+                TariffId = scheduled.TariffId.ToString(),
+                TariffCode = scheduled.TariffCode,
+                StorageAddonId = scheduled.StorageAddonId?.ToString() ?? string.Empty,
+                EffectiveAt = Timestamp.FromDateTime(DateTime.SpecifyKind(scheduled.EffectiveAt, DateTimeKind.Utc)),
+            };
+        }
+
         switch (subscription)
         {
             case LaraueBoardsPersonalActiveSubscription s:

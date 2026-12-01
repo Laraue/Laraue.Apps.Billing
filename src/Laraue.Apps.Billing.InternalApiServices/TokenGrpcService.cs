@@ -198,6 +198,7 @@ public sealed class TokenGrpcService(DatabaseContext dbContext, ITokenService to
         TokenTransactionReason.Purchase => Internal.Contracts.TokenTransactionReason.Purchase,
         TokenTransactionReason.Expiry => Internal.Contracts.TokenTransactionReason.Expiry,
         TokenTransactionReason.Spend => Internal.Contracts.TokenTransactionReason.Spend,
+        TokenTransactionReason.Revoked => Internal.Contracts.TokenTransactionReason.Revoked,
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
     };
 }

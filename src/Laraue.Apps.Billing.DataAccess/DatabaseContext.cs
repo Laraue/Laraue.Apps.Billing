@@ -47,6 +47,8 @@ public class DatabaseContext : DbContext, IJobsDbContext
     #region Payments
 
     public required DbSet<Payment> Payments { get; set; }
+    public required DbSet<PaymentProviderEvent> PaymentProviderEvents { get; set; }
+    public required DbSet<PaymentProviderCustomer> PaymentProviderCustomers { get; set; }
 
     #endregion
 
@@ -178,5 +180,20 @@ public class DatabaseContext : DbContext, IJobsDbContext
             // Payment history of a user or an organization.
             builder.HasIndex(x => new { x.PaidEntityId, x.CreatedAt });
         });
+
+        // One row per provider event: a repeated delivery finds it and is not applied again.
+        modelBuilder.Entity<PaymentProviderEvent>()
+            .HasIndex(x => new { x.Provider, x.EventId })
+            .IsUnique();
+
+        modelBuilder.Entity<PaymentProviderCustomer>()
+            .HasIndex(x => new { x.Provider, x.OwnerId })
+            .IsUnique();
+
+        // A provider's renewal finds the plan by its own subscription id. Plans without one are not constrained,
+        // Postgres treats NULLs as distinct.
+        modelBuilder.Entity<Subscription>()
+            .HasIndex(x => new { x.Provider, x.ProviderSubscriptionId })
+            .IsUnique();
     }
 }
