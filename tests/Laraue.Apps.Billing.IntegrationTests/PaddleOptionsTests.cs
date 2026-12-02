@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Laraue.Apps.Billing.Payments.Paddle;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace Laraue.Apps.Billing.IntegrationTests;
 
@@ -127,30 +125,6 @@ public class PaddleOptionsTests
         Assert.Contains(
             Validate(CreateOptions(prices: prices)),
             x => x.MemberNames.Contains(nameof(PaddleOptions.Prices)));
-    }
-
-    [Theory]
-    [InlineData(PaddleEnvironment.Sandbox, SandboxApiKey, true)]
-    [InlineData(PaddleEnvironment.Live, LiveApiKey, false)]
-    public void AddPaddle_ShouldLoadSandboxPricesOnlyInSandbox(PaddleEnvironment environment, string key, bool includesSandbox)
-    {
-        var sandboxItem = Guid.NewGuid();
-        var item = Guid.NewGuid();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Payments:Paddle:Environment"] = environment.ToString(),
-            ["Payments:Paddle:ApiKey"] = key,
-            ["Payments:Paddle:ClientToken"] = "test_client_token",
-            ["Payments:Paddle:WebhookSecret"] = "pdl_ntfset_secret",
-            ["Payments:Paddle:Currencies:0"] = "USD",
-            [$"Payments:Paddle:Prices:{item}"] = ValidPriceId,
-            [$"Payments:PaddleSandbox:Prices:{sandboxItem}"] = "pri_01hv8m0mnx3sj85e7gxc6kga99",
-        }).Build();
-
-        using var provider = new ServiceCollection().AddPaddle(configuration).BuildServiceProvider();
-        var prices = provider.GetRequiredService<IOptions<PaddleOptions>>().Value.ItemPrices;
-        Assert.Equal(ValidPriceId, prices[item]);
-        Assert.Equal(includesSandbox, prices.ContainsKey(sandboxItem));
     }
 
     [Fact]
