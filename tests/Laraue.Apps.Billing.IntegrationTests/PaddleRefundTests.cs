@@ -2,6 +2,9 @@ using System.Net;
 using Laraue.Apps.Billing.DataAccess.Entities;
 using Laraue.Apps.Billing.IntegrationTests.Infrastructure;
 using Laraue.Apps.Billing.Payments.Paddle;
+using Laraue.Apps.Billing.Services;
+using Laraue.Core.DateTime.Services.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 
 namespace Laraue.Apps.Billing.IntegrationTests;
@@ -117,6 +120,43 @@ public class PaddleRefundTests : BillingIntegrationTest
         Assert.Single(_host.PaddleApi.Cancelled);
         Assert.Equal(1, await Context.TokenTransactions.CountAsync(
             x => x.PaidEntityId == plan.PaidEntityId && x.Reason == TokenTransactionReason.Revoked));
+    }
+
+    [Fact]
+    public async Task Refund_ShouldRevokeOnceAfterApproval_WhenItRefundsAnUpgradeCharge()
+    {
+        var plan = await PurchasePlanAsync();
+        var charge = PaddleWebhook.UpdateCharge("evt_upgrade", "txn_upgrade", "sub_1", 354, plan.PaymentId, PaddleWebhook.Storage10GbPriceId);
+        Assert.Equal(HttpStatusCode.OK, (await PaddleWebhook.PostAsync(_client, charge)).StatusCode);
+
+        var pending = await PostAdjustmentAsync("evt_pending", "adjustment.created", "refund", "full", "pending_approval", "txn_upgrade");
+        Assert.Equal(HttpStatusCode.OK, pending.StatusCode);
+        Assert.Equal(SubscriptionStatus.Active, (await Context.Subscriptions.AsNoTracking().SingleAsync(x => x.Id == plan.SubscriptionId)).Status);
+        Assert.Empty(_host.PaddleApi.Cancelled);
+
+        foreach (var eventId in new[] { "evt_approved", "evt_approved_again" })
+        {
+            var approved = await PostAdjustmentAsync(eventId, "adjustment.updated", "refund", "full", "approved", "txn_upgrade");
+            Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        }
+
+        Assert.Equal(PaymentStatus.Refunded, (await Context.Payments.AsNoTracking().SingleAsync(x => x.ProviderPaymentId == "txn_upgrade")).Status);
+        Assert.Equal(PaymentStatus.Paid, (await Context.Payments.AsNoTracking().SingleAsync(x => x.Id == plan.PaymentId)).Status);
+        Assert.Equal(SubscriptionStatus.Cancelled, (await Context.Subscriptions.AsNoTracking().SingleAsync(x => x.Id == plan.SubscriptionId)).Status);
+        var revoked = await Context.TokenTransactions.AsNoTracking()
+            .SingleAsync(x => x.PaidEntityId == plan.PaidEntityId && x.Reason == TokenTransactionReason.Revoked);
+        Assert.Equal(-300_000, revoked.Delta);
+        Assert.Equal(["sub_1"], _host.PaddleApi.Cancelled);
+
+        var clock = _host.Services.GetRequiredService<IDateTimeProvider>();
+        var subscriptions = new SubscriptionService(Context, clock, new StorageQuotaService(Context));
+        var current = await InTransaction(() => subscriptions.GetActivePersonalSubscriptionAsync(
+            ServiceId.LaraueBoards, plan.PaidEntityId, CancellationToken.None));
+        var free = Assert.IsType<LaraueBoardsPersonalActiveSubscription>(current);
+        Assert.Equal("Free", free.Code);
+        Assert.Equal(25_000, free.IncludedTokensCount);
+        Assert.Equal(100L * 1024 * 1024, free.StorageQuotaBytes);
+        Assert.Null(free.StorageAddonId);
     }
 
     [Fact]

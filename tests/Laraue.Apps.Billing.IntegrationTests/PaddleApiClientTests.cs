@@ -132,6 +132,30 @@ public class PaddleApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task PreviewSubscriptionUpdate_ShouldReturnPaddlesTaxInclusiveCharge()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "data": {
+              "immediate_transaction": { "details": { "totals": { "subtotal": "300", "tax": "54", "total": "354" } } },
+              "update_summary": { "result": { "action": "charge", "amount": "354", "currency_code": "USD" } }
+            } }
+            """);
+        var update = new PaddleSubscriptionUpdate
+        {
+            Items = [new PaddleTransactionItem(PriceId, 1), new PaddleTransactionItem(AddonPriceId, 1)],
+            ProrationBillingMode = PaddleProrationBillingMode.ProratedImmediately,
+        };
+
+        var preview = await _client.PreviewSubscriptionUpdateAsync("sub_1", update, CancellationToken.None);
+
+        var request = Assert.Single(_handler.Requests);
+        Assert.Equal(HttpMethod.Patch, request.Method);
+        Assert.Equal("/subscriptions/sub_1/preview", request.Uri!.AbsolutePath);
+        Assert.Equal(354, preview.ChargeMinorUnits);
+        Assert.Equal("USD", preview.CurrencyCode);
+    }
+
+    [Fact]
     public async Task GetTransaction_ShouldReadTheTransactionById_Always()
     {
         _handler.Respond(HttpStatusCode.OK, TransactionJson.Replace("\"ready\"", "\"past_due\""));
