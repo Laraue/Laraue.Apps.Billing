@@ -7,17 +7,7 @@
       "launchBrowser": false,
       "applicationUrl": "http://localhost:5262",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "Payments__Paddle__Prices__e8e4b409-366d-4803-b116-76c1a4a6c8f1": "pri_01m8rxn8fa7yx4j03mxr6nd4er",
-        "Payments__Paddle__Prices__89111f8d-292b-4f04-8766-b521e19e6964": "pri_01m8rxp94j6hjzdm1jtsdrgjx7",
-        "Payments__Paddle__Prices__bb78563f-631c-4f96-afdd-c35ab02b077e": "pri_01m8rxq33cp5p1ys2g6dag97et",
-        "Payments__Paddle__Prices__5c0d1d0e-8a4f-4f2b-9a3e-1f6b7c2d4e10": "pri_01m8rxqgpk9zz2dtsy07hpz0cy",
-        "Payments__Paddle__Prices__9e2a6b3f-4c1d-4e8a-b7f0-3d5c8a1e6b50": "pri_01m8rxrexa8zv3pbgtx7gwzgsd",
-        "Payments__Paddle__Prices__67307208-94fa-4da8-8ad4-d6902ba2a1a5": "pri_01m8rxrw5dxzt4h8g44krqfqtz",
-        "Payments__Paddle__Prices__7aa60cba-ee52-4150-922d-2ea9b6c7aeb5": "pri_01m8rxs86kf2c7daqnwzpf43w0",
-        "Payments__Paddle__Prices__76abd692-c450-4cd6-80e4-b9c012d91610": "pri_01m8rxt19jfpg4v3mxm1v4w65r",
-        "Payments__Paddle__Prices__bb76c6c6-41b9-4546-972a-a9730456fdf0": "pri_01m8rxtx2x0625v3x8v5cgd8xe",
-        "Payments__Paddle__Prices__2a840fe4-175a-4e69-834e-5f5f6c5e2150": "pri_01m8rxvc5qg6d8xdjq6n9af904"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     }
   }
