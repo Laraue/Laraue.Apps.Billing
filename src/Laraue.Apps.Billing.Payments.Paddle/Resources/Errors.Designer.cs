@@ -166,5 +166,6 @@ namespace Laraue.Apps.Billing.Payments.Paddle.Resources {
                 return ResourceManager.GetString("PricesMissing", resourceCulture);
             }
         }
+        internal static string PaymentsUnavailable => ResourceManager.GetString("PaymentsUnavailable", resourceCulture);
     }
 }

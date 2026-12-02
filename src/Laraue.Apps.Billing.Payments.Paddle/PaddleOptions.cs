@@ -16,6 +16,9 @@ public partial class PaddleOptions : IValidatableObject
     /// </summary>
     public const string SupportedCurrency = "USD";
 
+    /// <summary>Limits checkout and required prices to the Boards catalog.</summary>
+    public bool BoardsOnly { get; set; }
+
     /// <summary>
     /// Which Paddle environment to talk to. It picks the API address, so sandbox keys can never be
     /// sent to live by a mistyped URL.

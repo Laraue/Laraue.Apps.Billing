@@ -17,10 +17,13 @@ public static class ServiceCollectionExtensions
         /// </summary>
         public IServiceCollection AddPaddle(IConfiguration configuration)
         {
-            services
-                .AddOptions<PaddleOptions>()
-                .Bind(configuration.GetSection(PaddleOptions.SectionName))
-                .ValidateDataAnnotations();
+            var section = configuration.GetSection(PaddleOptions.SectionName);
+            var optionsBuilder = services.AddOptions<PaddleOptions>();
+            if (section.GetValue<PaddleEnvironment?>(nameof(PaddleOptions.Environment)) == PaddleEnvironment.Sandbox)
+            {
+                optionsBuilder.Bind(configuration.GetSection("Payments:PaddleSandbox"));
+            }
+            optionsBuilder.Bind(section).ValidateDataAnnotations();
 
             services
                 .AddHttpClient<IPaddleApiClient, PaddleApiClient>((serviceProvider, client) =>
