@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Laraue.Apps.Billing.DataAccess.Entities;
 using Laraue.Apps.Billing.Payments.Paddle.Resources;
 using Laraue.Apps.Billing.Services.Payments;
 using Laraue.Core.DateTime.Services.Abstractions;
@@ -64,11 +63,6 @@ public class PaddlePaymentProvider(
         PaymentCheckoutRequest request,
         CancellationToken cancellationToken)
     {
-        if (Options.BoardsOnly && request.ServiceId != ServiceId.LaraueBoards)
-        {
-            throw new BadRequestException(nameof(request.ServiceId), Errors.PaymentsUnavailable);
-        }
-
         var prices = Options.ItemPrices;
 
         var items = request.ItemIds

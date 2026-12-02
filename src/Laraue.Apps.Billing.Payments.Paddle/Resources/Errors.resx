@@ -54,7 +54,4 @@
     <data name="PricesMissing" xml:space="preserve">
         <value>These items on sale have no Paddle price in Payments:Paddle:Prices: {0}.</value>
     </data>
-    <data name="PaymentsUnavailable" xml:space="preserve">
-        <value>Payments are temporarily unavailable.</value>
-    </data>
 </root>

@@ -50,7 +50,7 @@ public class PaddlePriceCatalog(DatabaseContext context, IOptions<PaddleOptions>
     {
         var activeTariffs = context.Tariffs.Where(x => x.IsActive && !x.IsFree);
         var activeAddons = context.StorageAddons.Where(x => x.IsActive);
-        if (options.Value.BoardsOnly)
+        if (options.Value.ValidateBoardsCatalogOnly)
         {
             activeTariffs = activeTariffs.Where(x => context.LaraueBoardsPersonalTariffs.Any(p => p.Id == x.Id)
                 || context.LaraueBoardsTeamTariffs.Any(t => t.Id == x.Id));
