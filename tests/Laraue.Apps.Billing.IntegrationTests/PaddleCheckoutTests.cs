@@ -20,6 +20,7 @@ public class PaddleCheckoutTests
 
     private readonly Mock<IPaddleApiClient> _client = new();
     private readonly PaddlePaymentProvider _provider;
+    private readonly PaddleOptions _options;
     private PaddleCreateTransactionRequest? _sent;
 
     public PaddleCheckoutTests()
@@ -34,7 +35,7 @@ public class PaddleCheckoutTests
                 CheckoutUrl = "https://localhost:3000/pay?_ptxn=txn_1",
             });
 
-        var options = new PaddleOptions
+        _options = new PaddleOptions
         {
             Prices = new Dictionary<string, string>
             {
@@ -44,7 +45,7 @@ public class PaddleCheckoutTests
         };
 
         _provider = new PaddlePaymentProvider(
-            Options.Create(options),
+            Options.Create(_options),
             _client.Object,
             new DateTimeProvider(),
             NullLogger<PaddlePaymentProvider>.Instance);
@@ -81,6 +82,19 @@ public class PaddleCheckoutTests
         Assert.Equal(request.PaidEntityId.ToString(), _sent.CustomData[PaddlePaymentProvider.PaidEntityIdKey]);
         Assert.Equal(request.OwnerId.ToString(), _sent.CustomData[PaddlePaymentProvider.OwnerIdKey]);
         Assert.Null(_sent.CustomerId);
+    }
+
+    [Theory]
+    [InlineData(ServiceId.MarkdownTranslator, true)]
+    [InlineData(ServiceId.LaraueBoards, false)]
+    public async Task LimitedRollout_ShouldRejectOtherServicesOrOwners(ServiceId service, bool authorizedOwner)
+    {
+        var request = CreateRequest(PlusTariffId) with { ServiceId = service };
+        _options.BoardsOnly = true;
+        _options.CheckoutOwnerId = authorizedOwner ? request.OwnerId : Guid.NewGuid();
+        await Assert.ThrowsAsync<Laraue.Core.Exceptions.Web.BadRequestException>(
+            () => _provider.CreateCheckoutAsync(request, CancellationToken.None));
+        Assert.Null(_sent);
     }
 
     [Fact]

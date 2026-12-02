@@ -16,6 +16,11 @@ public partial class PaddleOptions : IValidatableObject
     /// </summary>
     public const string SupportedCurrency = "USD";
 
+    public bool BoardsOnly { get; set; }
+
+    /// <summary>When set, only this owner can start a checkout during the controlled production rollout.</summary>
+    public Guid? CheckoutOwnerId { get; set; }
+
     /// <summary>
     /// Which Paddle environment to talk to. It picks the API address, so sandbox keys can never be
     /// sent to live by a mistyped URL.
