@@ -45,6 +45,13 @@ public class PaymentProviderRegistry(
 
     public string ResolveCurrency(string? requestedCurrencyCode)
     {
+        // Before a provider is enabled the catalog still advertises its USD base prices.
+        if (!providers.Any() && (string.IsNullOrWhiteSpace(requestedCurrencyCode)
+            || string.Equals(requestedCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "USD";
+        }
+
         if (string.IsNullOrWhiteSpace(requestedCurrencyCode))
         {
             // A provider charging in several currencies gets a stable choice; the callers that care

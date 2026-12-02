@@ -43,6 +43,11 @@ public static class ServiceCollectionExtensions
         /// </summary>
         public IServiceCollection AddPaddlePaymentProvider(IConfiguration configuration)
         {
+            if (!configuration.GetValue<bool>("Payments:Paddle:Enabled"))
+            {
+                return services;
+            }
+
             services.AddPaddle(configuration);
             services.TryAddEnumerable(ServiceDescriptor.Scoped<IPaymentProvider, PaddlePaymentProvider>());
             services.AddHostedService<PaddlePriceCheck>();
