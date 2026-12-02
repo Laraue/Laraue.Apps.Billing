@@ -92,6 +92,12 @@ activates the plan and links it to the Paddle subscription, which then renews it
 Both hosts need `Payments:Paddle` (sandbox ids are checked in; the API key, client token and webhook secret come from
 the deployment, or locally from the git-ignored `appsettings.Development.json`).
 
+Production sets `Payments:Paddle:ValidateBoardsCatalogOnly` to limit startup price validation to
+the Boards catalog. Once every active paid tariff, storage add-on and token pack across all services
+has a live Paddle price mapped, including the Markdown Translator tariffs, remove
+`Payments__Paddle__ValidateBoardsCatalogOnly=true` from the Infra file `common/env/paddle.env`.
+Billing will then validate the full paid catalog at startup.
+
 Tariffs (`GET /api/tariffs`) and token packs (`GET /api/token-packs`) are offered, and checkouts routed, only in
 currencies a registered provider can charge in. How the
 callbacks are handled, why there is one generic callback controller and not one per provider, and what adding

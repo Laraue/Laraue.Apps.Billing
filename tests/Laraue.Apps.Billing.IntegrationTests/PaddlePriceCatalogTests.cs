@@ -13,9 +13,9 @@ public class PaddlePriceCatalogTests(WebApiTestHost host) : BillingIntegrationTe
     private static readonly Guid Addon10GbId = StorageAddonsData.Addons[0].Id;
     private static readonly Guid SmallTokenPackId = TokenPacksData.Packs[0].Id;
 
-    private PaddlePriceCatalog CreateCatalog(Dictionary<Guid, string> prices) => new(
+    private PaddlePriceCatalog CreateCatalog(Dictionary<Guid, string> prices, bool validateBoardsCatalogOnly = false) => new(
         Context,
-        Options.Create(new PaddleOptions { Prices = prices.ToDictionary(x => x.Key.ToString(), x => x.Value) }));
+        Options.Create(new PaddleOptions { ValidateBoardsCatalogOnly = validateBoardsCatalogOnly, Prices = prices.ToDictionary(x => x.Key.ToString(), x => x.Value) }));
 
     /// <summary>
     /// A price id for every tariff, add-on and pack in the database, sold or not.
@@ -60,6 +60,16 @@ public class PaddlePriceCatalogTests(WebApiTestHost host) : BillingIntegrationTe
         prices.Remove(PersonalFreeTariffId);
 
         Assert.Empty(await CreateCatalog(prices).FindMissingPricesAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ValidationForBoards_ShouldRequireAllEightBoardsPrices()
+    {
+        var missing = await CreateCatalog([], validateBoardsCatalogOnly: true).FindMissingPricesAsync(CancellationToken.None);
+        Assert.Equal(3, missing.Count(x => x.Kind == PaddleItemKind.Tariff));
+        Assert.Equal(2, missing.Count(x => x.Kind == PaddleItemKind.StorageAddon));
+        Assert.Equal(3, missing.Count(x => x.Kind == PaddleItemKind.TokenPack));
+        Assert.DoesNotContain(missing, x => x.Title == "Pro");
     }
 
     [Fact]

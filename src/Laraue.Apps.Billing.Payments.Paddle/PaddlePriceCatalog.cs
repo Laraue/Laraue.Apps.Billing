@@ -1,4 +1,5 @@
 using Laraue.Apps.Billing.DataAccess;
+using Laraue.Apps.Billing.DataAccess.Entities;
 using Laraue.Apps.Billing.Payments.Paddle.Resources;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -19,7 +20,7 @@ public interface IPaddlePriceCatalog
 
     /// <summary>
     /// The items on sale that have no Paddle price: every active paid tariff, active storage add-on and active
-    /// token pack, of every service. Empty when the configuration is complete.
+    /// token pack, for the configured service scope. Empty when the configuration is complete.
     /// </summary>
     Task<IReadOnlyList<PaddleUnpricedItem>> FindMissingPricesAsync(CancellationToken cancellationToken);
 }
@@ -47,13 +48,20 @@ public class PaddlePriceCatalog(DatabaseContext context, IOptions<PaddleOptions>
 
     public async Task<IReadOnlyList<PaddleUnpricedItem>> FindMissingPricesAsync(CancellationToken cancellationToken)
     {
-        var tariffs = await context.Tariffs
-            .Where(x => x.IsActive && !x.IsFree)
+        var activeTariffs = context.Tariffs.Where(x => x.IsActive && !x.IsFree);
+        var activeAddons = context.StorageAddons.Where(x => x.IsActive);
+        if (options.Value.ValidateBoardsCatalogOnly)
+        {
+            activeTariffs = activeTariffs.Where(x => context.LaraueBoardsPersonalTariffs.Any(p => p.Id == x.Id)
+                || context.LaraueBoardsTeamTariffs.Any(t => t.Id == x.Id));
+            activeAddons = activeAddons.Where(x => x.ServiceId == ServiceId.LaraueBoards);
+        }
+
+        var tariffs = await activeTariffs
             .Select(x => new PaddleUnpricedItem(PaddleItemKind.Tariff, x.Id, x.Title))
             .ToListAsync(cancellationToken);
 
-        var storageAddons = await context.StorageAddons
-            .Where(x => x.IsActive)
+        var storageAddons = await activeAddons
             .Select(x => new PaddleUnpricedItem(PaddleItemKind.StorageAddon, x.Id, x.Title))
             .ToListAsync(cancellationToken);
 
