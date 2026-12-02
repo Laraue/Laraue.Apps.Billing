@@ -77,4 +77,9 @@ public enum TokenTransactionReason
     /// Tokens have been reserved/spent by a consuming service's operation.
     /// </summary>
     Spend,
+
+    /// <summary>
+    /// Tokens bought with a payment that was refunded or charged back have been taken back.
+    /// </summary>
+    Revoked,
 }

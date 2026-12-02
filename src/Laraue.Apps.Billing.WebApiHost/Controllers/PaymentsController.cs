@@ -14,7 +14,7 @@ namespace Laraue.Apps.Billing.WebApiHost.Controllers;
 public class PaymentsController(IPaymentsService paymentsService) : ControllerBase
 {
     /// <summary>
-    /// The provider's server-to-server notification about a payment ("ResultURL" for Robokassa).
+    /// The provider's server-to-server notification about a payment (Paddle's webhooks).
     /// The response body is the acknowledgement the provider expects.
     /// </summary>
     [HttpGet("notify")]

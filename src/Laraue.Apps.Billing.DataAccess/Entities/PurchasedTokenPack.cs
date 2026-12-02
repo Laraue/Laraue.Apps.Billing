@@ -10,5 +10,11 @@ public class PurchasedTokenPack
     public TokenPack? TokenPack { get; set; }
     
     public DateTime PurchasedAt { get; set; }
+
+    /// <summary>
+    /// The payment the pack was bought with, so a refund of that payment finds it. Null for packs bought before
+    /// it was recorded.
+    /// </summary>
+    public Guid? PaymentId { get; set; }
     public DateTime ExpiredAt { get; set; }
 }

@@ -67,7 +67,21 @@ apps (`Laraue.Apps.Boards`) can reference it - see "NuGet publishing" below.
   tariff, `storageAddonPrices` (the tariff with each add-on, priced as the checkout charges it).
 - `Subscription` - an active/cancelled paid plan tying a `PaidEntityId` (user or org id) to a
   `Tariff`, with an `OwnerId` (who's actually paying, which can differ from who's covered - e.g. an
-  org admin paying for a team plan).
+  org admin paying for a team plan). A plan a provider renews by itself (Paddle) is linked to the provider's
+  subscription (`Provider` + `ProviderSubscriptionId`, unique pair, provider-neutral like `Payment`'s), with
+  `AutoRenews` (false once the renewal is cancelled: the plan runs to `CurrentPeriodFinishesAt` and lapses) and
+  `ProviderUpdatedAt` (the last applied provider event's time; an older one is ignored). Billing still owns the period
+  end: a provider renewal only extends it. A plan paid period by period (the plans paid through Robokassa before it
+  was dropped) has none of these.
+  `PaymentProviderCustomer` keeps the payer's customer at a provider (one per provider and owner), reused by their next
+  checkout.
+- **Token periods of a paid plan** (BRD-394 decision 3) - tariff tokens belong to a month
+  (`BalanceSubscriptionToken.TokensPeriodEndsAt`). A first activation grants the month's tokens at once; paying for the
+  same plan again (or a provider renewal) only extends `CurrentPeriodFinishesAt`. The first read after the boundary
+  (`SubscriptionService`, the same lazy pattern as the Free plan's rolling month) resets `SubscriptionTokensCount` to
+  the tariff's monthly amount - unused tokens do not carry over - and moves the boundary past now, writing a
+  `TariffGrant` row with the net change. A plan from before token periods (null boundary) starts counting from its
+  paid end. A lapsed plan brought back by a late provider renewal gets its boundary set to now.
 - `BalancePurchasedToken`/`BalanceSubscriptionToken` - **materialized** current balances (not
   computed on the fly from the transaction log), keyed by `PaidEntityId`/`SubscriptionId`
   respectively. Keep them in sync with `TokenTransaction` writes rather than trusting them to be
@@ -94,13 +108,13 @@ apps (`Laraue.Apps.Boards`) can reference it - see "NuGet publishing" below.
   packs that still have tokens, and `PurchasedTokensExpiringCount` how many tokens expire then (the packs
   expiring at that moment, not all the purchased ones).
 - `Payment` - a customer's attempt to pay for a tariff or a token pack (`Kind`), in minor units of
-  `CurrencyCode`, with a `Status` (Pending/Paid/Failed/Canceled/Expired). Provider-agnostic on purpose: the
+  `CurrencyCode`, with a `Status` (Pending/Paid/Failed/Canceled/Expired/Refunded/ChargedBack). Provider-agnostic on purpose: the
   provider is a string code (`Provider`), and its own references live only in `ProviderPaymentId`
   (unique per provider, opaque) and `ProviderData` (jsonb, read/written only by that provider's
   code). Never add a column for one provider's quirk (e.g. an integer invoice number) - keep it in
   those two fields, so replacing a provider needs no schema change.
 - `TokenTransaction` - the append-only ledger of token spend (`Status`
-  Started/Canceled/Confirmed, `Reason` TariffGrant/DailyGrant/Purchase/Expiry), linked to which
+  Started/Canceled/Confirmed, `Reason` TariffGrant/DailyGrant/Purchase/Expiry/Spend/Revoked), linked to which
   purchased pack(s) and/or subscription pack it drew from via
   `TokenTransactionPurchasedTokenPack`/`TokenTransactionSubscriptionTokenPack`.
 
@@ -125,11 +139,17 @@ route: `/api/payments/{provider}/notify` (GET or POST, the answer body is the pr
 `/success` and `/fail` (redirect the customer to the pages of the service the payment belongs to,
 `Payments:Redirects:Services:{ServiceId}`, or to the global `Payments:Redirects:SuccessUrl`/`FailUrl` when the
 payment cannot be identified - the success page proves nothing, only a notification pays). Providers are registered in `WebApiServices`'
-`AddWebApiServices(configuration)`; options are validated lazily, on first use. Configure
-`Payments:Robokassa` (`MerchantLogin`, passwords, `IsTest: false` in production) via secrets; the
-Robokassa shop settings must point ResultURL/SuccessURL/FailURL to these addresses.
+`AddWebApiServices(configuration)` and `InternalApiServices`' `AddInternalApiServices(configuration)`; options are
+validated lazily, on first use. Providers and `IPaymentProviderRegistry` are **scoped**: a provider may depend on
+scoped or transient services (Paddle takes its typed HTTP client), which a singleton would capture. **Paddle is the only provider** (BRD-394 decision 15: Robokassa, RUB, was removed;
+customers who can only pay with a Russian card are not served). `Payments:DefaultProvider` is `paddle`. The checked-in
+`appsettings.json` of both hosts carry the sandbox's `Payments:Paddle` (environment, currency, price ids); the secrets
+(`ApiKey`, `ClientToken`, `WebhookSecret`) come from the deployment, or locally from the git-ignored
+`appsettings.Development.json`, and production overrides `Environment` and the price ids with live ones. The Paddle
+notification destination points at `/api/payments/paddle/notify`. Payments, subscriptions and the `RUB` currency rate
+from the Robokassa time stay in the database as history; `GET /api/tariffs` only offers USD now.
 
-**Abandoned checkouts.** A provider only reports a payment that was made (Robokassa notifies on success), so a
+**Abandoned checkouts.** A provider only reports a payment that was made (Paddle sends no event for a checkout closed unpaid), so a
 customer who opens the checkout and leaves would leave a `Pending` payment forever. `ExpireStalePaymentsJob`
 (`WorkerServices`, every 5 minutes) marks a payment still Pending after `Payments:PendingExpiration` (required, no default: set in the worker's `appsettings.json`, 1 hour; a missing
 value stops the worker on start instead of expiring everything) as `Expired`, under the same per-payment advisory lock as the notification handler. Expired is not final: a
@@ -146,12 +166,76 @@ require a started transaction. The provider alone knows its protocol: `ParseNoti
 and returns a provider-neutral `PaymentNotification`, `TryGetReturnedPaymentId` reads our payment id from a
 customer's return, `CreateNotificationAck` builds the answer. A new provider is an `IPaymentProvider`, no web code.
 
-This is a deliberate trade-off, not the only possible design. The `Parameters`/`Headers`/`Body` bag fits
-Robokassa (form or query fields) but is the part that bends for a provider with another protocol, e.g. a JSON
-webhook signed over the raw body. The alternative is a controller per provider that parses its own protocol and
+This is a deliberate trade-off, not the only possible design. The `Parameters`/`Headers`/`Body` bag was built
+for Robokassa (form or query fields); Paddle's JSON webhook signed over the raw body still fits it through `Body` and
+`Headers`. The alternative is a controller per provider that parses its own protocol and
 hands the core a `PaymentNotification`; it removes the generic bag and the binder, but needs web code per provider
 (a web-facing provider project, or provider knowledge in `WebApiHost`) and a shared helper for the transaction and
-redirect steps. Switch to it when a provider no longer fits the bag, not before.
+redirect steps. Switch to it when a provider no longer fits the bag, not before. The binder reads the raw body of
+every non-form request, whatever its `Content-Length`, so a chunked JSON webhook reaches a provider byte for byte.
+
+**Provider events.** Some providers (Paddle) notify with signed events, not only "payment X was paid": renewals we
+did not start, subscription changes, refunds. Such a provider implements `IPaymentEventProvider` (`ParseEvent` ->
+provider-neutral `ProviderEvent`: event id, type, time, and the `PaymentNotification` when the event reports a
+payment we created). It uses the same `/api/payments/{provider}/notify` address and controller:
+`ICorePaymentService.HandleNotificationAsync` sees the provider implements the interface and records every event
+once in `PaymentProviderEvents` (provider + event id unique, under an advisory lock on the pair; no payload, it
+carries customer data), applies the payment it carries through the same code as a plain notification, and
+acknowledges a repeated delivery without applying it again. An event Billing does not act on yet is recorded as
+`NotHandled` and acknowledged with 200. A `PaymentNotification` may report what was bought as our own item ids
+(`ItemIds`); the core then compares them with the payment's tariff, add-on and pack, the check that replaces the
+amount check for a provider whose total is not an amount we chose.
+
+**Provider subscriptions.** A `ProviderEvent` may also carry a `ProviderRenewal` (a period the provider charged by
+itself) or a `ProviderSubscriptionChange`; `IProviderSubscriptionEvents` (`Services/Payments`) applies them, still
+provider-neutral:
+- A paid notification that reports `ProviderSubscriptionId`/`ProviderCustomerId` links the plan the payment activated
+  (`IPaymentFulfillment.FulfillAsync` returns its id) and keeps the customer. `subscription.created` arriving first
+  waits (NotHandled); arriving after a payment that could not link, it links by the payment it names.
+- A renewal finds the plan by the provider's subscription id, refuses other items than the plan's tariff + add-on
+  (400, `amount_mismatch`), records a Paid `Payment` at our list price (`ProviderPaymentId` = the charge, so the same
+  charge reported again is not applied twice) and calls `IPaymentFulfillment.RenewAsync`: the plan is paid until the
+  provider's period end, never shortened; a lapsed plan becomes active again and replaces the Free plan provisioned
+  meanwhile (its free allowance carried over). A renewal of an unknown subscription is recorded NotHandled.
+- A change sets `AutoRenews`, ignoring an event older than `ProviderUpdatedAt`.
+- The checkout gets the items as our ids (`PaymentCheckoutRequest.ItemIds`), our references and the payer's known
+  provider customer.
+
+**Plan changes** (BRD-394 decisions 4, 5, 12). A plan a provider renews by itself is changed, not bought again: a
+checkout for a plan is refused while one renews (`PlanRenewsChangeInstead`), since it would start a second provider
+subscription. `ISubscriptionChangeService` (gRPC `Change*Subscription` / `Preview*SubscriptionChange`) compares the
+monthly prices (tariff + add-on, USD cents) and talks to the provider through `IPaymentSubscriptionProvider` (items as our
+ids, charge now or not; Paddle: `prorated_immediately` + `on_payment_failure: prevent_change`, or `do_not_bill`):
+- **Higher price - now.** The provider previews the charge (tax included); under `FreeUpgradeBelowMinorUnits` (one
+  dollar) nothing is charged. When the provider accepts, the plan switches in place (`CurrentPeriodFinishesAt` stays)
+  and gets (new - old monthly tokens) x the rest of the token month as a `TariffGrant`. A declined card changes
+  nothing (`ProviderRefused`). The charge arrives later as an event (Paddle: `transaction.completed`, origin
+  `subscription_update`, carrying the subscription's `custom_data` - i.e. the *first* checkout's payment id, so it is
+  routed by origin) and is recorded by `RecordChargeAsync` as a Paid payment at the provider's total, without
+  fulfilment.
+- **Lower price - at the end of the period.** Paddle cannot schedule an item change, so the provider's items change now
+  with no charge and its next renewal charges the cheaper plan; our plan stays as paid and keeps
+  `HasScheduledChange`/`ScheduledTariffId`/`ScheduledStorageAddonId` until that renewal, which expects the scheduled
+  items and switches the plan. Asking for the current plan again withdraws it (provider items restored, no charge).
+- **Same price** switches now with no charge.
+- Refused: a tariff/add-on not sold to the payer, no renewing plan (Free, a Robokassa-era plan), a cancelled renewal
+  (resume first), less storage than used (`StorageOverLimit`, checked when asked, not at the renewal).
+`ActiveSubscription` carries `AutoRenews` and the `ScheduledChange` for the UI.
+
+**Refunds and chargebacks** (BRD-394 decision 13). A `ProviderEvent.Reversal` (Paddle: `adjustment.created`/`.updated`)
+names the refunded or disputed payment by its `ProviderPaymentId`. Billing acts on a chargeback (including a
+`chargeback_warning`: Paddle has already returned the money) and on a **full refund once it is final** (Paddle: status
+`approved`; refunds start `pending_approval`, the sandbox approves them every 10 minutes); a partial, pending or
+rejected refund, a credit and a reversal of a chargeback are recorded only (a won dispute does not give the plan back).
+`IProviderSubscriptionEvents.ReverseAsync`, once per payment (`Refunded`/`ChargedBack` are final):
+- a plan payment (checkout, renewal or upgrade charge) ends its plan now (`Cancelled`, `CurrentPeriodFinishesAt = now`,
+  so it lapses to Free), its tariff tokens go to 0 (`Revoked` ledger row) and, if it still renewed, the provider
+  subscription is cancelled at once (`IPaymentSubscriptionProvider.CancelNowAsync`; Paddle `POST
+  /subscriptions/{id}/cancel` with `effective_from: immediately`) - a failure rolls the whole reversal back for the
+  provider's retry; Paddle does not cancel a refunded subscription by itself;
+- a token pack expires now and the tokens still left in it (its total minus what spends drew from it) leave the
+  purchased balance (`Revoked`). `PurchasedTokenPack.PaymentId` finds the pack; older packs are matched by the time
+  they were bought.
 
 Other services start a payment over gRPC (`payment.proto`: `CreatePersonalCheckout`/`CreateOrganizationCheckout`,
 implemented by `InternalApiServices.PaymentGrpcService` over `ICorePaymentService.CreateAsync`): they name the
@@ -179,8 +263,9 @@ tariffs, a tariff that `TariffService` cannot map, or tariffs `CorePaymentServic
    allowances" above.
 2. Reading tariffs: the query for the service's tariffs and its projection onto the public
    `{Service}...Subscription` types in `WebApiServices/TariffService`.
-3. Paying: add the service to the item check in `CorePaymentService.GetTariffItemAsync` (the switch
-   on `ServiceId`, personal and team tables). A service missing there can never be bought.
+3. Paying: add the service to `SaleableTariffs.BelongsToServiceAsync` (`Services/Payments`, the switch on
+   `ServiceId`, personal and team tables), which both the checkout and the plan change use. A service missing
+   there can never be bought or changed to.
 4. gRPC: the service in `subscription.proto` (its `ServiceId` value, the `oneof` payload message),
    `GrpcParsing.ReadDomainServiceId`, `SubscriptionGrpcService` and `SubscriptionService`
    (the active subscription of the service). Changing the `.proto` needs a NuGet release of
@@ -195,8 +280,9 @@ tariffs, a tariff that `TariffService` cannot map, or tariffs `CorePaymentServic
 6. The product's own backend calls Billing with the `x-laraue-service-id` header and its own tariff
    ids; the checkout currency is one Billing offers (`GET /api/tariffs` returns tariffs only in
    currencies a registered provider charges in).
-7. Not per product yet: the default provider and the provider credentials (one Robokassa shop). A
-   product that needs its own shop or provider needs per-service provider settings first.
+7. Not per product yet: the default provider and the provider credentials (one Paddle account). A
+   product that needs its own account or provider needs per-service provider settings first. A new paid item also
+   needs a Paddle catalog price in every environment (`Payments:Paddle:Prices`), or the hosts refuse to start.
 
 ## Pricing/currency conversion
 
@@ -222,12 +308,37 @@ Solution: `Laraue.Apps.Billing.sln`
 - `src/Laraue.Apps.Billing.Internal.Contracts` - the `.proto` service-to-service contract other apps
   will consume plus its generated stubs (see "What this project is" above). No implementation, no
   DB/ASP.NET dependencies - kept minimal so it could be shared as a package.
-- `src/Laraue.Apps.Billing.Payments.Robokassa` - the Robokassa `IPaymentProvider` (checkout link,
-  signatures, result notification parsing) and `AddRobokassaPaymentProvider(configuration)`, which binds
-  `Payments:Robokassa` (`RobokassaOptions`). References only `Services`; a host registers it. We never send
-  an `InvId`: Robokassa assigns it, it comes back in the result notification and is stored as
-  `Payment.ProviderPaymentId`; our payment id travels as the custom `Shp_paymentId` parameter, which
-  Robokassa echoes and signs. Another provider = another project like this one, nothing else changes.
+- `src/Laraue.Apps.Billing.Payments.Paddle` - Paddle, the only payment provider (BRD-394). References only
+  `Services`; both hosts register it. Another provider = another project like this one.
+  `PaddlePaymentProvider` is an `IPaymentEventProvider` (see "Provider events" under Payments): it verifies the
+  `Paddle-Signature` header (`PaddleSignature`: HMAC-SHA256 of `"{ts}:{raw body}"` with `WebhookSecret`, any of
+  several `h1` values, `SignatureTolerance` 5 s by default). Its checkout creates a Paddle transaction of the items'
+  catalog prices with our references in `custom_data` (`paymentId`, `serviceId`, `paidEntityId`, `ownerId`; Paddle
+  copies it to the subscription), reusing the payer's Paddle customer, and returns the transaction's `checkout.url`
+  (the default payment link, a Paddle.js page). Events: `transaction.completed` with origin `web`/`api` and our
+  payment id pays that payment and reports the Paddle subscription and customer; with origin
+  `subscription_recurring` it is a renewal (`ProviderRenewal`, period end from `billing_period.ends_at`) - renewals are
+  told apart by origin, never by `custom_data`, which Paddle is not documented to copy to them; `subscription.*`
+  becomes a `ProviderSubscriptionChange` (renews by itself while the status is active/trialing/past_due and no cancel
+  or pause is scheduled; `subscription.created` names the transaction that created it). Items are always reported as
+  our item ids instead of an amount (the total carries Paddle's tax).
+  `AddPaddlePaymentProvider(configuration)` registers it and `PaddlePriceCheck`, a hosted service that stops the
+  host when an item on sale has no Paddle price. `WebApiServices` and `InternalApiServices` call it **only when
+  `Payments:Paddle` exists** (`IsPaddleConfigured`), because registering Paddle offers USD prices and USD
+  checkouts. `PaddleOptions` (`Payments:Paddle`: `Environment` Sandbox/Live, which picks
+  the API address and must match the API key's prefix; `ApiKey`, `ClientToken`, `WebhookSecret` from secrets;
+  `Currencies` USD only; `Prices` with string keys, since configuration binding cannot fill a `Guid`-keyed
+  dictionary - read it through `ItemPrices`), `IPaddleApiClient` (a typed `HttpClient` with the bearer key and
+  `Paddle-Version: 1`; create/get a transaction only - more calls are added with the code that needs them;
+  Paddle's errors become `PaddleApiException` with Paddle's code and request id) and `IPaddlePriceCatalog`.
+  Paddle has no official .NET SDK, so the wire shapes are our own private records. **Prices:** each item we
+  sell is charged with a Paddle catalog price, mapped in config (`Payments:Paddle:Prices`, our item id -> `pri_...`,
+  per environment, since sandbox and live ids differ) rather than a column. Our tables stay the source of truth
+  for the amount; the Paddle price is created by hand with the same USD amount. `FindMissingPricesAsync` lists
+  every active paid tariff, active add-on and active pack of every service without a price - a new paid item
+  needs a Paddle price in every environment where Paddle is configured, or the host refuses to start. The tests'
+  appsettings.json configures Paddle (sandbox, fake prices for every item), so the test host runs with both
+  providers and USD is a supported currency there.
 - `src/Laraue.Apps.Billing.Services` - **core** business logic shared across hosts, not tied to any
   one of them (`SubscriptionService`, `TokenService`, `CorePaymentService`, `PriceCalculator`, ...), plus
   `Resources/Errors.resx` for user-facing error text. "Core" means domain logic that changes state
@@ -295,8 +406,8 @@ config, alert rules and the Grafana dashboard are not kept in this repo.
   with a typed `Record...` method, never a raw counter in a service.
 - **Counters are events** (`rate`/`increase` in Grafana), recorded by the host that handles the event:
   `billing_tokens_spent_total{service}` (on commit, the actual amount), `billing_token_reservations_total{service,result}`,
-  `billing_payments_created_total{provider,kind,currency}`, `billing_payments_completed_total{provider,kind,status}` (status Paid, Failed, Canceled or Expired),
-  `billing_payments_amount_total{provider,currency}` (minor units, paid only), `billing_payment_notifications_total{provider,result}`
+  `billing_payments_created_total{provider,kind,currency}`, `billing_payments_completed_total{provider,kind,status}` (status Paid, Failed, Canceled, Expired, Refunded or ChargedBack),
+  `billing_payments_amount_total{provider,currency}` (minor units, paid only), `billing_payment_notifications_total{provider,result}` (result accepted, duplicate, duplicate_event, ignored, invalid_signature, amount_mismatch, not_found or error)
   and `billing_payment_notification_duration_seconds`. Sum over hosts in a query.
 - **Gauges are state**, read from the database, so they survive a restart: `billing_subscriptions_active{service,tariff,type,plan}` (plan free or paid, from the tariff's `IsFree`; type Personal or Team: Boards has a Personal and a Team tariff both titled Free),
   `billing_payments_recent{window,status}` (payments created in the last 1d, 7d or 30d by their current status, every status always present: the restart-proof source for "paid / expired in the last day" and the paid share, which the counters cannot give because `increase()` does not see a series' first event), `billing_payments_pending` (customers still in checkout, no older than the expiration), `billing_payments_pending_oldest_age_seconds` (above the expiration plus one job run means the expiry job is not running). Published by `WorkerHost` only

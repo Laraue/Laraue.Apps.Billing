@@ -121,6 +121,8 @@ enum TokenTransactionReason {
   TOKEN_TRANSACTION_REASON_PURCHASE = 3;
   TOKEN_TRANSACTION_REASON_EXPIRY = 4;
   TOKEN_TRANSACTION_REASON_SPEND = 5;
+  // Tokens bought with a payment that was refunded or charged back were taken back.
+  TOKEN_TRANSACTION_REASON_REVOKED = 6;
 }
 
 message TokenTransactionItem {

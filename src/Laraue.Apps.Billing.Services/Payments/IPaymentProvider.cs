@@ -1,7 +1,9 @@
+using Laraue.Apps.Billing.DataAccess.Entities;
+
 namespace Laraue.Apps.Billing.Services.Payments;
 
 /// <summary>
-/// A payment provider (Robokassa, a card acquirer, ...). The rest of Billing talks to providers only
+/// A payment provider (Paddle, a card acquirer, ...). The rest of Billing talks to providers only
 /// through this interface and the neutral types next to it, so replacing a provider means adding
 /// another implementation - nothing in <see cref="ICorePaymentService"/>, the entities or the
 /// schema knows which provider is behind a payment.
@@ -10,7 +12,7 @@ public interface IPaymentProvider
 {
     /// <summary>
     /// Stable lowercase code stored in <c>Payment.Provider</c> and used in notification URLs,
-    /// e.g. <c>robokassa</c>. Never change it for a provider that already has payments.
+    /// e.g. <c>paddle</c>. Never change it for a provider that already has payments.
     /// </summary>
     string Code { get; }
 
@@ -69,6 +71,30 @@ public sealed record PaymentCheckoutRequest
     /// falls back to its own configured address when this is null.
     /// </summary>
     public string? ReturnUrl { get; init; }
+
+    /// <summary>
+    /// What is being bought, as our own item ids: the tariff and its storage add-on, or the token pack. For a
+    /// provider that charges its own catalog items (e.g. Paddle) rather than an amount.
+    /// </summary>
+    public IReadOnlyList<Guid> ItemIds { get; init; } = [];
+
+    public required ServiceId ServiceId { get; init; }
+
+    /// <summary>
+    /// Who is covered, a user or an organization.
+    /// </summary>
+    public required Guid PaidEntityId { get; init; }
+
+    /// <summary>
+    /// Who is paying.
+    /// </summary>
+    public required Guid OwnerId { get; init; }
+
+    /// <summary>
+    /// The payer's customer at this provider, when an earlier payment created one
+    /// (<c>PaymentProviderCustomer</c>).
+    /// </summary>
+    public string? ProviderCustomerId { get; init; }
 }
 
 public sealed record PaymentCheckoutResult
@@ -128,6 +154,26 @@ public sealed record PaymentNotification
     public long? AmountMinorUnits { get; init; }
 
     public string? CurrencyCode { get; init; }
+
+    /// <summary>
+    /// What the provider says was bought, as our own item ids (tariff, storage add-on, token pack), an id repeated
+    /// for a quantity above one. Compared with what the payment was for before anything is granted. For a
+    /// provider that charges catalog items rather than an amount we chose (e.g. Paddle, whose total also
+    /// carries tax), this is the check instead of <see cref="AmountMinorUnits"/>. Null when the provider does not
+    /// report items.
+    /// </summary>
+    public IReadOnlyList<Guid>? ItemIds { get; init; }
+
+    /// <summary>
+    /// The provider's subscription the payment started, when the provider renews the plan by itself. The paid
+    /// subscription is linked to it, so the provider's renewals and changes find it.
+    /// </summary>
+    public string? ProviderSubscriptionId { get; init; }
+
+    /// <summary>
+    /// The provider's customer that paid, kept for the payer's next payments with this provider.
+    /// </summary>
+    public string? ProviderCustomerId { get; init; }
 
     /// <summary>
     /// Provider-specific data to merge into <c>Payment.ProviderData</c>, as a JSON document.

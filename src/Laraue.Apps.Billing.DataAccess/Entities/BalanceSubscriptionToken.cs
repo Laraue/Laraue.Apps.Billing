@@ -25,4 +25,12 @@ public class BalanceSubscriptionToken
     /// month" ever matters here.
     /// </summary>
     public DateOnly? LastMonthlyGrantAt { get; set; }
+
+    /// <summary>
+    /// When the current month of a paid plan's tokens ends. The first read after it, while the plan is paid
+    /// beyond it, resets <see cref="SubscriptionTokensCount"/> to the tariff's monthly amount (unused tokens do not
+    /// carry over) and moves this by a month. So a payment that extends the plan only extends its date, and the
+    /// tokens of a new period arrive when that period starts, not when it is paid for. Null for a Free plan.
+    /// </summary>
+    public DateTime? TokensPeriodEndsAt { get; set; }
 }

@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using Laraue.Apps.Billing.DataAccess.Entities;
 using Laraue.Apps.Billing.IntegrationTests.Infrastructure;
 using Laraue.Apps.Billing.WorkerServices;
@@ -62,7 +60,8 @@ public class ExpireStalePaymentsJobTests : BillingIntegrationTest
         await _job.ExpireStalePaymentsAsync(CancellationToken.None);
         Assert.Equal(PaymentStatus.Expired, await GetStatusAsync(payment));
 
-        var response = await _host.CreateClient().GetAsync(BuildNotifyUrl(payment, outSum: "334.000000", invId: "7001"));
+        var response = await PaddleWebhook.PostAsync(_host.CreateClient(), PaddleWebhook.TransactionCompleted(
+            "evt_late", payment.ProviderPaymentId!, payment.Id, null, null, PaddleWebhook.PlusPriceId));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(PaymentStatus.Paid, await GetStatusAsync(payment));
@@ -80,7 +79,7 @@ public class ExpireStalePaymentsJobTests : BillingIntegrationTest
         var metrics = await _host.CreateClient().GetStringAsync("/_metrics");
         Assert.Contains(
             metrics.Split('\n').Where(x => x.StartsWith("billing_payments_completed_total{")),
-            line => line.Contains("provider=\"robokassa\"") && line.Contains("status=\"Expired\""));
+            line => line.Contains("provider=\"paddle\"") && line.Contains("status=\"Expired\""));
     }
 
     private async Task<Payment> AddPaymentAsync(PaymentStatus status, TimeSpan age)
@@ -94,11 +93,11 @@ public class ExpireStalePaymentsJobTests : BillingIntegrationTest
             PaidEntityId = userId,
             OwnerId = userId,
             TariffId = PersonalPlusTariffId,
-            // 4 USD at the seeded RUB rate, rounded up to a whole ruble.
-            AmountMinorUnits = 33_400,
-            CurrencyCode = "RUB",
+            AmountMinorUnits = 400,
+            CurrencyCode = "USD",
             Status = status,
-            Provider = "robokassa",
+            Provider = "paddle",
+            ProviderPaymentId = $"txn_{Guid.NewGuid():N}",
             CreatedAt = DateTime.UtcNow - age,
         };
 
@@ -111,13 +110,4 @@ public class ExpireStalePaymentsJobTests : BillingIntegrationTest
 
     private async Task<PaymentStatus> GetStatusAsync(Payment payment)
         => await Context.Payments.AsNoTracking().Where(x => x.Id == payment.Id).Select(x => x.Status).SingleAsync();
-
-    private static string BuildNotifyUrl(Payment payment, string outSum, string invId)
-    {
-        var signature = Convert.ToHexStringLower(
-            MD5.HashData(Encoding.UTF8.GetBytes($"{outSum}:{invId}:pass2:Shp_paymentId={payment.Id}")));
-
-        return $"/api/payments/robokassa/notify?OutSum={outSum}&InvId={invId}"
-            + $"&Shp_paymentId={payment.Id}&SignatureValue={signature}";
-    }
 }

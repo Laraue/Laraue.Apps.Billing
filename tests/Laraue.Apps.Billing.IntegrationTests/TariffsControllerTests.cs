@@ -10,12 +10,12 @@ namespace Laraue.Apps.Billing.IntegrationTests;
 public class TariffsControllerTests(WebApiTestHost host) : IClassFixture<WebApiTestHost>
 {
     [Theory]
-    [InlineData("RUB")]
-    [InlineData("rub")]
+    [InlineData("USD")]
+    [InlineData("usd")]
     [InlineData(null)]
     public async Task GetServiceTariffs_ShouldReturnLaraueBoardsTariffs_InThePaymentCurrency(string? requestedCurrencyCode)
     {
-        const string currencyCode = "RUB";
+        const string currencyCode = "USD";
         var response = await host.Controller<TariffsController>()
             .Execute(c => c.GetServiceTariffs(
                 new GetServiceTariffsRequest
@@ -41,11 +41,11 @@ public class TariffsControllerTests(WebApiTestHost host) : IClassFixture<WebApiT
                 },
                 CancellationToken.None));
 
-        // +10 GB for 1 USD, +50 GB for 3 USD, at the seeded RUB rate rounded up to a whole ruble.
+        // +10 GB for 1 USD, +50 GB for 3 USD.
         Assert.Collection(
             response!.StorageAddons,
-            x => Assert.Equal((10 * 1024, 84m), (x.StorageMegabytes, x.Price)),
-            x => Assert.Equal((50 * 1024, 250m), (x.StorageMegabytes, x.Price)));
+            x => Assert.Equal((10 * 1024, 1m), (x.StorageMegabytes, x.Price)),
+            x => Assert.Equal((50 * 1024, 3m), (x.StorageMegabytes, x.Price)));
 
         var personal = response.PersonalSubscriptions.Cast<LaraueBoardsPersonalSubscription>().ToList();
         var free = personal.Single(x => x.Title == "Free");
@@ -55,7 +55,7 @@ public class TariffsControllerTests(WebApiTestHost host) : IClassFixture<WebApiT
         // Plus (4 USD) with +10 GB (1 USD) is priced as one sum, like the checkout charges it.
         var plus = personal.Single(x => x.Title == "Plus");
         Assert.Equal(1024, plus.IncludedStorageMegabytes);
-        Assert.Equal(417m, plus.StorageAddonPrices.Single(x => x.StorageAddonId == response.StorageAddons[0].Id).Price);
+        Assert.Equal(5m, plus.StorageAddonPrices.Single(x => x.StorageAddonId == response.StorageAddons[0].Id).Price);
 
         Assert.All(
             response.TeamSubscriptions.Cast<LaraueBoardsTeamSubscription>(),
@@ -79,7 +79,7 @@ public class TariffsControllerTests(WebApiTestHost host) : IClassFixture<WebApiT
     [Fact]
     public async Task GetServiceTariffs_ShouldReturnMarkdownTranslatorTariffs_InThePaymentCurrency()
     {
-        const string currencyCode = "RUB";
+        const string currencyCode = "USD";
         var response = await host.Controller<TariffsController>()
             .Execute(c => c.GetServiceTariffs(
                 new GetServiceTariffsRequest
@@ -108,7 +108,7 @@ public class TariffsControllerTests(WebApiTestHost host) : IClassFixture<WebApiT
     }
 
     [Theory]
-    [InlineData("USD")]
+    [InlineData("EUR")]
     [InlineData("XXX")]
     public async Task GetServiceTariffs_ShouldThrowBadRequestException_WhenProviderCannotChargeTheCurrency(string currencyCode)
     {

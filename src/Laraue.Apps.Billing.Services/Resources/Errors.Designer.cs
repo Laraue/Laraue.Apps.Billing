@@ -60,6 +60,15 @@ namespace Laraue.Apps.Billing.Services.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Renewal {0} charged other items than subscription {1} is for..
+        /// </summary>
+        internal static string RenewalItemsMismatch {
+            get {
+                return ResourceManager.GetString("RenewalItemsMismatch", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Currency rate for code &apos;{0}&apos; was not found..
         /// </summary>
         internal static string CurrencyRateNotFound {
@@ -182,6 +191,15 @@ namespace Laraue.Apps.Billing.Services.Resources {
         internal static string StorageOverLimit {
             get {
                 return ResourceManager.GetString("StorageOverLimit", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The plan renews by itself: change it instead of buying a new one..
+        /// </summary>
+        internal static string PlanRenewsChangeInstead {
+            get {
+                return ResourceManager.GetString("PlanRenewsChangeInstead", resourceCulture);
             }
         }
     }

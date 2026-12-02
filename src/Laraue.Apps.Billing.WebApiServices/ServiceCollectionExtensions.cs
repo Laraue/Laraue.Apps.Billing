@@ -1,4 +1,4 @@
-using Laraue.Apps.Billing.Payments.Robokassa;
+using Laraue.Apps.Billing.Payments.Paddle;
 using Laraue.Apps.Billing.Services;
 using Laraue.Apps.Billing.Services.Payments;
 using Microsoft.Extensions.Configuration;
@@ -24,8 +24,8 @@ public static class ServiceCollectionExtensions
             services.AddPaymentServices(configuration);
             services.AddScoped<IPaymentsService, PaymentsService>();
 
-            // The payment provider in use is a choice of this line and Payments:DefaultProvider.
-            services.AddRobokassaPaymentProvider(configuration);
+            // Paddle is the only payment provider (BRD-394 decision 15).
+            services.AddPaddlePaymentProvider(configuration);
 
             return services;
         }

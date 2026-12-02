@@ -13,7 +13,7 @@ namespace Laraue.Apps.Billing.WorkerServices;
 /// <summary>
 /// Marks payments still <see cref="PaymentStatus.Pending"/> long after their checkout was created as
 /// <see cref="PaymentStatus.Expired"/>. A customer who opens the checkout and leaves is never reported by a provider
-/// (Robokassa only notifies a payment that was made), so without this such a payment stays Pending forever, the
+/// (Paddle sends no event for a checkout that is closed unpaid), so without this such a payment stays Pending forever, the
 /// "pending payments" gauge never drops and a payment that is really stuck cannot be told apart from an abandoned one.
 /// </summary>
 /// <remarks>

@@ -46,6 +46,11 @@ message ActiveSubscriptionResponse {
   // happens then: the allowance starts over (a Free plan) or the plan ends (a paid one).
   google.protobuf.Timestamp period_ends_at = 6;
   bool period_resets = 7;
+  // Whether the provider charges the next period by itself (a Paddle plan whose renewal is not cancelled). False for
+  // Free and for a cancelled renewal, which ends at period_ends_at.
+  bool auto_renews = 8;
+  // A downgrade waiting for the end of the paid period; unset when none.
+  ScheduledSubscriptionChange scheduled_change = 9;
 
   oneof payload {
     LaraueBoardsPersonalSubscription laraue_boards_personal = 2;
@@ -79,4 +84,12 @@ message MarkdownTranslatorSubscription {
 
 message TariffNameResponse {
   string name = 1;
+}
+
+message ScheduledSubscriptionChange {
+  string tariff_id = 1;
+  string tariff_code = 2;
+  // Empty for none.
+  string storage_addon_id = 3;
+  google.protobuf.Timestamp effective_at = 4;
 }

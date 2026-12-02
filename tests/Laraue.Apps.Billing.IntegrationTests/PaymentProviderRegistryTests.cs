@@ -1,4 +1,7 @@
+using Laraue.Apps.Billing.Payments.Paddle;
 using Laraue.Apps.Billing.Services.Payments;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Laraue.Core.Exceptions.Web;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -23,6 +26,31 @@ public class PaymentProviderRegistryTests
             providers,
             Options.Create(new PaymentsOptions { DefaultProvider = defaultProvider }),
             NullLogger<PaymentProviderRegistry>.Instance);
+    }
+
+    [Fact]
+    public void DisabledPayments_ShouldDisplayUsdPricesAndRejectCheckout()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Payments:DefaultProvider"] = "paddle",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddPaymentServices(config);
+        services.AddPaddlePaymentProvider(config);
+        using var host = services.BuildServiceProvider();
+        using var scope = host.CreateScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IPaymentProviderRegistry>();
+
+        Assert.Empty(scope.ServiceProvider.GetServices<IPaymentProvider>());
+        Assert.DoesNotContain(services, registration => registration.ImplementationType == typeof(PaddlePriceCheck));
+
+        Assert.Equal("USD", registry.ResolveCurrency(null));
+        Assert.Equal("USD", registry.ResolveCurrency("usd"));
+        Assert.Throws<BadRequestException>(() => registry.ResolveCurrency("EUR"));
+        Assert.Throws<BadRequestException>(() => registry.GetForCurrency("USD"));
+        Assert.Throws<BadRequestException>(() => registry.Get("paddle"));
     }
 
     [Fact]

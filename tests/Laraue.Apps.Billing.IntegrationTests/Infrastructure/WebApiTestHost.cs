@@ -1,4 +1,7 @@
+using Laraue.Apps.Billing.Payments.Paddle;
 using Laraue.Apps.Billing.WebApiHost;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -23,6 +26,16 @@ public class WebApiTestHost : WebApplicationFactory<Program>
             options => options.ScrapeResponseCacheDurationMilliseconds = 0));
 
         return base.CreateHost(builder);
+    }
+
+    /// <summary>
+    /// The Paddle API the host's checkouts call: a fake, so no test reaches Paddle.
+    /// </summary>
+    public FakePaddleApiClient PaddleApi { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.ConfigureTestServices(services => services.AddSingleton<IPaddleApiClient>(PaddleApi));
     }
 
     public Proxy<TController> Controller<TController>() where TController : ControllerBase

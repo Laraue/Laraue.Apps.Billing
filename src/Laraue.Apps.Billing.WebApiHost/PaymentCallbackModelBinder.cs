@@ -29,10 +29,13 @@ public sealed class PaymentCallbackModelBinder : IModelBinder
                 parameters[name] = value.ToString();
             }
         }
-        else if (request.ContentLength is > 0)
+        else
         {
+            // Read whatever the length header says, so a chunked body (no Content-Length) is not lost: a provider
+            // that signs the raw body needs it byte for byte.
             using var reader = new StreamReader(request.Body);
-            body = await reader.ReadToEndAsync(cancellationToken);
+            var content = await reader.ReadToEndAsync(cancellationToken);
+            body = content.Length > 0 ? content : null;
         }
 
         bindingContext.Result = ModelBindingResult.Success(new PaymentCallback

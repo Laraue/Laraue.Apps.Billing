@@ -1,0 +1,57 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+
+<root>
+    <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+        <xsd:element name="root" msdata:IsDataSet="true">
+            
+        </xsd:element>
+    </xsd:schema>
+    <resheader name="resmimetype">
+        <value>text/microsoft-resx</value>
+    </resheader>
+    <resheader name="version">
+        <value>1.3</value>
+    </resheader>
+    <resheader name="reader">
+        <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+    </resheader>
+    <resheader name="writer">
+        <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+    </resheader>
+    <data name="ApiRequestFailed" xml:space="preserve">
+        <value>Paddle API request {0} failed with status {1}: {2} ({3}), request id {4}.</value>
+    </data>
+    <data name="ApiResponseEmpty" xml:space="preserve">
+        <value>Paddle API request {0} returned no data.</value>
+    </data>
+    <data name="PriceNotMapped" xml:space="preserve">
+        <value>Item {0} has no Paddle price id in Payments:Paddle:Prices.</value>
+    </data>
+    <data name="SignatureMissing" xml:space="preserve">
+        <value>Paddle webhook has no Paddle-Signature header.</value>
+    </data>
+    <data name="SignatureMalformed" xml:space="preserve">
+        <value>Paddle webhook signature header cannot be read.</value>
+    </data>
+    <data name="SignatureMismatch" xml:space="preserve">
+        <value>Paddle webhook signature is invalid.</value>
+    </data>
+    <data name="SignatureExpired" xml:space="preserve">
+        <value>Paddle webhook signature is too old.</value>
+    </data>
+    <data name="EventBodyMissing" xml:space="preserve">
+        <value>Paddle webhook has no body.</value>
+    </data>
+    <data name="EventInvalid" xml:space="preserve">
+        <value>Paddle webhook body is not a valid event: {0}.</value>
+    </data>
+    <data name="CheckoutUrlMissing" xml:space="preserve">
+        <value>Paddle transaction {0} has no checkout url: set the default payment link in Paddle's checkout settings.</value>
+    </data>
+    <data name="NotificationsAreEvents" xml:space="preserve">
+        <value>Paddle notifications are events and are parsed with ParseEvent.</value>
+    </data>
+    <data name="PricesMissing" xml:space="preserve">
+        <value>These items on sale have no Paddle price in Payments:Paddle:Prices: {0}.</value>
+    </data>
+</root>
