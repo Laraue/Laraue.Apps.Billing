@@ -341,16 +341,21 @@ public class CorePaymentService(
         }
         finally
         {
-            metrics.RecordNotification(providerCode, trace.Result, Stopwatch.GetElapsedTime(startedAt));
+            metrics.RecordNotification(trace.Provider, trace.Result, Stopwatch.GetElapsedTime(startedAt));
         }
     }
 
     /// <summary>
-    /// Carries the metrics result of one notification out of the handler: it stays
+    /// Carries the metrics labels of one notification out of the handler: the result stays
     /// <see cref="BillingMetrics.NotificationError"/> unless a step reports a more specific one.
     /// </summary>
     private sealed class NotificationTrace
     {
+        /// <summary>
+        /// Code of the registered provider, once found: the requested name is anything a stranger puts in the URL.
+        /// </summary>
+        public string Provider { get; set; } = BillingMetrics.UnknownProvider;
+
         public string Result { get; set; } = BillingMetrics.NotificationError;
 
         /// <summary>
@@ -367,6 +372,7 @@ public class CorePaymentService(
     {
 
         var provider = providerRegistry.Get(providerCode);
+        trace.Provider = provider.Code;
 
         // Names only: the values include the provider's signature.
         logger.LogInformation(

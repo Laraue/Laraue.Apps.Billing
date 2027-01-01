@@ -36,6 +36,12 @@ public sealed class BillingMetrics
     /// </summary>
     public const string NotificationDuplicateEvent = "duplicate_event";
 
+    /// <summary>
+    /// The provider label of a notification sent to a provider that is not registered. The name comes from a public
+    /// URL, so anyone could create any number of series with it.
+    /// </summary>
+    public const string UnknownProvider = "unknown";
+
     private readonly Counter<long> _tokensSpent;
     private readonly Counter<long> _tokenReservations;
     private readonly Counter<long> _paymentsCreated;
@@ -108,6 +114,9 @@ public sealed class BillingMetrics
     public void RecordPaymentAmount(string provider, string currency, long amountMinorUnits)
         => _paymentsAmount.Add(amountMinorUnits, Tag("provider", provider), Tag("currency", currency));
 
+    /// <param name="provider">The registered provider's own code or <see cref="UnknownProvider"/>, never the name from the URL.</param>
+    /// <param name="result">One of the <c>Notification...</c> constants.</param>
+    /// <param name="duration">Time it took to handle the notification.</param>
     public void RecordNotification(string provider, string result, TimeSpan duration)
     {
         _paymentNotifications.Add(1, Tag("provider", provider), Tag("result", result));
