@@ -107,6 +107,36 @@ public class BillingMetricsTests : BillingIntegrationTest
     }
 
     [Fact]
+    public async Task Metrics_ShouldExposeUnknownProvider_WhenNotifiedProviderIsNotRegistered()
+    {
+        var inventedProvider = $"invented{Guid.NewGuid():N}";
+
+        await _host.CreateClient().PostAsync($"/api/payments/{inventedProvider}/notify", new StringContent("{}"));
+
+        var metrics = await ScrapeAsync();
+
+        Assert.DoesNotContain(inventedProvider, metrics);
+        Assert.Contains(SeriesLines(metrics, "billing_payment_notifications_total"), line =>
+            line.Contains("provider=\"unknown\"") && line.Contains("result=\"error\""));
+        Assert.Contains(SeriesLines(metrics, "billing_payment_notification_duration_seconds_count"), line =>
+            line.Contains("provider=\"unknown\""));
+    }
+
+    [Fact]
+    public async Task Metrics_ShouldExposeRegisteredProviderCode_WhenNotifiedProviderIsInAnotherCase()
+    {
+        await _host.CreateClient().PostAsync("/api/payments/PADDLE/notify", new StringContent("{}"));
+
+        var metrics = await ScrapeAsync();
+
+        Assert.DoesNotContain("provider=\"PADDLE\"", metrics);
+        Assert.Contains(SeriesLines(metrics, "billing_payment_notifications_total"), line =>
+            line.Contains("provider=\"paddle\"") && line.Contains("result=\"invalid_signature\""));
+        Assert.Contains(SeriesLines(metrics, "billing_payment_notification_duration_seconds_count"), line =>
+            line.Contains("provider=\"paddle\""));
+    }
+
+    [Fact]
     public async Task StateMetrics_ShouldReportPendingPaymentsAndActiveSubscriptions_WhenRefreshed()
     {
         await CreatePaymentAsync();
